@@ -31,11 +31,21 @@ type authState struct {
 	file      *auth.FileStore
 	auto      bool
 	newClient func() (*Client, error)
-	started   bool
+	// pending is the in-flight recovery attempt. Each attempt owns its own
+	// done channel, so switching accounts never nils out a channel that a
+	// running attempt is about to close.
+	pending *refreshCall
+	// gen advances on every account switch. A recovery that started under an
+	// older generation must not publish its token/state over the new account.
+	gen       uint64
 	recovered bool
-	done      chan struct{}
 	token     string
-	err       error
+}
+
+// refreshCall carries one recovery attempt's completion signal and result.
+type refreshCall struct {
+	done chan struct{}
+	err  error
 }
 
 // Client adds the CLI authentication lifecycle to the public SDK client.
@@ -43,6 +53,19 @@ type authState struct {
 type Client struct {
 	*javdb.Client
 	state *authState
+	proxy string
+}
+
+// AccountUserID returns the id of the account the client is currently acting as,
+// or 0 when no account is selected. The Web UI uses it to keep exports from
+// different accounts apart.
+func (c *Client) AccountUserID() int64 {
+	if c.state == nil {
+		return 0
+	}
+	c.state.mu.Lock()
+	defer c.state.mu.Unlock()
+	return c.state.account.UserID
 }
 
 // LoginError keeps the user action separate from the complete upstream cause.
@@ -101,6 +124,40 @@ func NewWithDefaultToken(options *Options) (*Client, error) {
 	}
 	c.state = state
 	return c, nil
+}
+
+// SetAutoRelogin applies a config change to the running client so the new
+// policy takes effect without restarting the process.
+func (c *Client) SetAutoRelogin(auto bool) {
+	if c.state == nil {
+		return
+	}
+	c.state.mu.Lock()
+	c.state.auto = auto
+	c.state.mu.Unlock()
+}
+
+// SwitchAccount repoints the client at another stored account. Without this the
+// auth state keeps the account captured at startup, so a later automatic
+// re-login would refresh the old account's credentials and send requests as the
+// wrong user. It also clears the one-shot recovery flag so the newly selected
+// account can perform its own re-login if its token is rejected.
+func (c *Client) SwitchAccount(account auth.Account) {
+	if c.state == nil {
+		c.SetToken(account.Token)
+		return
+	}
+	c.state.mu.Lock()
+	c.state.account = account
+	c.state.token = account.Token
+	c.state.recovered = false
+	// Bump the generation instead of touching the running attempt: a recovery
+	// that already started must still be able to close its own channel and
+	// wake its waiters, it just must not overwrite the new account's state.
+	c.state.gen++
+	c.state.pending = nil
+	c.state.mu.Unlock()
+	c.SetToken(account.Token)
 }
 
 func (c *Client) requireAccount() error {
@@ -162,21 +219,20 @@ func (c *Client) execute(ctx context.Context, fn func() error) error {
 func (c *Client) refresh(ctx context.Context) error {
 	s := c.state
 	s.mu.Lock()
-	if s.started {
-		done := s.done
+	if p := s.pending; p != nil {
 		s.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-done:
+		case <-p.done:
 		}
-		s.mu.Lock()
-		err := s.err
-		s.mu.Unlock()
-		return err
+		// Reading the result after <-p.done is ordered by the channel close.
+		return p.err
 	}
-	s.started = true
-	s.done = make(chan struct{})
+	p := &refreshCall{done: make(chan struct{})}
+	s.pending = p
+	gen := s.gen
+	account := s.account
 	s.mu.Unlock()
 	// Login uses a separate client, so no shared request observes a transient empty token.
 	logErr := logging.Emit(s.logger, slog.LevelInfo, i18n.T("auth.retry"))
@@ -186,23 +242,54 @@ func (c *Client) refresh(ctx context.Context) error {
 	}
 	token := ""
 	if err == nil {
-		token, err = login.Login(ctx, s.account.Username, s.account.Password)
+		token, err = login.Login(ctx, account.Username, account.Password)
 	}
 	if err == nil {
-		err = s.store.UpdateToken(s.account.UserID, token)
+		err = s.persistToken(account.UserID, token)
+	}
+	// Publish the result only if the account did not change meanwhile. The
+	// channel is closed either way, so waiters of an abandoned attempt still
+	// wake up instead of hanging forever.
+	s.mu.Lock()
+	if s.gen == gen {
 		if err == nil {
-			err = s.file.Commit(s.store)
+			s.token = token
+			s.recovered = true
 		}
 	}
-	s.mu.Lock()
-	s.err = err
-	if err == nil {
-		s.token = token
-		s.recovered = true
+	if s.pending == p {
+		s.pending = nil
 	}
-	close(s.done)
 	s.mu.Unlock()
+	p.err = err
+	close(p.done)
 	return err
+}
+
+// persistToken writes the refreshed token back to auth.json. It deliberately
+// re-reads the file instead of reusing the store snapshot captured at startup:
+// accounts added, removed or re-defaulted since then are preserved, and a token
+// for an account that no longer exists fails instead of resurrecting stale
+// state.
+func (s *authState) persistToken(userID int64, token string) error {
+	if s.file == nil {
+		return auth.ErrNotFound
+	}
+	var updated *auth.Store
+	err := authstore.Update(func(store *auth.Store) error {
+		if err := store.UpdateToken(userID, token); err != nil {
+			return err
+		}
+		updated = store
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.store = updated
+	s.mu.Unlock()
+	return nil
 }
 
 // WithRequiredAuth performs the local account check before the operation.
