@@ -77,6 +77,12 @@ tbody tr:hover { background:#f7faff; }
 .poster-img.img-failed img { display:none; }
 .poster-fallback { display:none; position:absolute; inset:0; align-items:center; justify-content:center; color:#9aa5b1; font-size:12px; background:linear-gradient(135deg,#eef1f5,#e2e8f0); }
 .poster-img.img-failed .poster-fallback { display:flex; }
+/* Items with no artwork (lists, actors, series) become compact text cards. */
+.poster-tile.text-only { display:flex; align-items:stretch; }
+.poster-text { display:flex; flex-direction:column; gap:6px; padding:14px 12px; width:100%; min-height:108px; justify-content:center; }
+.poster-kind { font-size:11px; font-weight:600; color:var(--primary); letter-spacing:.03em; }
+.poster-text-title { font-size:13px; line-height:1.35; font-weight:600; color:var(--text); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.poster-text .poster-meta { display:flex; gap:6px; flex-wrap:wrap; min-height:0; }
 .poster-info { padding:9px 10px; }
 .poster-title { font-size:12px; font-weight:500; line-height:1.35; height:2.7em; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .poster-meta { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:6px; }

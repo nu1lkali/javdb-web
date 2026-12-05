@@ -17,7 +17,7 @@
   ['q','type','zone','sort','filter','limit','page','health','authBtn','authModal',
    'authStatus','loginForm','loginUser','loginPass','loginUse','accountList','checkAuth',
    'drawer','drawerTitle','drawerBody','backBtn','overlay',
-   'searchResults','discoverResults','libraryResults','quickLinks',
+   'searchResults','discoverResults','libraryResults',
    'browseZone','browseTag','browseYear','browseMonth','browseSort',
    'rankKind','rankPeriod','topYear','topZone',
    'browseControls','rankingsControls','top250Controls','libraryHint',
@@ -55,7 +55,9 @@
   }
   function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
   function idOf(item) { return text(item.id); }
-  function coverOf(item) { return text(item.thumb_url || item.cover_url || item.cover || item.image || item.thumb || ''); }
+  function coverOf(item) {
+    return text(item.thumb_url || item.cover_url || item.avatar_url || item.cover || item.image || item.thumb || '');
+  }
   // Bump IMAGE_VER whenever the server-side image decoding changes, to bust
   // browser caches that may hold a previously broken payload for 24h.
   const IMAGE_VER = '2';
@@ -123,8 +125,13 @@
   });
   function switchView(view) {
     state.view = view;
+    // 排行榜复用「发现」页的控件与结果容器，避免维护两套重复的 DOM。
+    const section = view === 'rankings' ? 'discover' : view;
+    if (view === 'rankings') activateDiscoverTab('rankings');
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + section));
+    if (view === 'discover') ensureBrowse();
+    if (view === 'rankings') ensureRankings();
     if (view === 'library') loadLibrary(document.querySelector('.subtab[data-library].active')?.dataset.library || 'watched');
     if (view === 'tasks') { loadTasks(); startTaskPolling(); }
     else stopTaskPolling();
@@ -157,6 +164,21 @@
   // ---------- Generic result renderer (all views share it) ----------
   // Display mode: 'list' (table) or 'wall' (poster grid). Persisted across reloads.
   function displayMode() { return state.displayMode || 'wall'; }
+  // Empty-state copy differs per data source, so an empty page explains itself
+  // instead of looking like a rendering failure.
+  function emptyHintFor(source) {
+    switch (source) {
+      case 'user': return '该分类暂无内容（新账号或尚未收藏时为空）';
+      case 'my-lists': return '还没有创建或收藏任何清单';
+      case 'browse': return '当前筛选条件下没有结果，可更换区域或标签后重试';
+      case 'rankings': return '该排行榜暂无数据';
+      case 'top250': return '该年份或区域暂无 TOP250 数据';
+      case 'list-movies': return '该清单暂无影片';
+      case 'entity': return '该人物或系列下暂无影片';
+      default: return '暂无结果';
+    }
+  }
+
   function renderResults(slot, items, label, isMovie, page, exportCtx) {
     slot.innerHTML = '';
     const card = document.createElement('div');
@@ -192,7 +214,8 @@
 
     if (!items.length) {
       const empty = document.createElement('div');
-      empty.className = 'empty'; empty.textContent = '暂无结果';
+      empty.className = 'empty';
+      empty.textContent = emptyHintFor(exportCtx && exportCtx.source);
       card.appendChild(empty); slot.appendChild(card); return;
     }
 
@@ -201,7 +224,8 @@
     slot.appendChild(card);
   }
 
-  // Poster wall: responsive grid of cover cards.
+  // Poster wall: responsive grid of cover cards. Items without artwork (lists,
+  // actors, series…) fall back to a compact text card instead of an empty 3:4 box.
   function renderWall(card, items, isMovie) {
     const grid = document.createElement('div');
     grid.className = 'poster-wall';
@@ -210,17 +234,27 @@
       const number = text(item.number || item.code || '');
       const kind = detectKind(item);
       const cover = coverOf(item);
+      const count = item.movies_count || item.videos_count;
       const tile = document.createElement('div');
       tile.className = 'poster-tile';
-      const poster = cover
-        ? '<div class="poster-img"><img src="'+esc(imgUrl(cover))+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.add(\'img-failed\')"><div class="poster-fallback">无封面</div></div>'
-        : '<div class="poster-img img-failed"><div class="poster-fallback">无封面</div></div>';
-      const magnet = item.magnets_count ? '<span class="poster-magnet">磁力 '+esc(String(item.magnets_count))+'</span>' : '';
-      tile.innerHTML = poster +
-        '<div class="poster-info">'+
-          '<div class="poster-title" title="'+esc(name)+'">'+esc(name)+'</div>'+
-          '<div class="poster-meta">'+(number ? '<span class="poster-number">'+esc(number)+'</span>' : '')+magnet+'</div>'+
-        '</div>';
+      if (cover) {
+        const magnet = item.magnets_count ? '<span class="poster-magnet">磁力 '+esc(String(item.magnets_count))+'</span>' : '';
+        tile.innerHTML = '<div class="poster-img"><img src="'+esc(imgUrl(cover))+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.add(\'img-failed\')"><div class="poster-fallback">无封面</div></div>' +
+          '<div class="poster-info">'+
+            '<div class="poster-title" title="'+esc(name)+'">'+esc(name)+'</div>'+
+            '<div class="poster-meta">'+(number ? '<span class="poster-number">'+esc(number)+'</span>' : '')+magnet+'</div>'+
+          '</div>';
+      } else {
+        tile.classList.add('text-only');
+        tile.innerHTML = '<div class="poster-text">'+
+            '<span class="poster-kind">'+esc(kindLabel(kind))+'</span>'+
+            '<span class="poster-text-title" title="'+esc(name)+'">'+esc(name)+'</span>'+
+            '<span class="poster-meta">'+
+              (number ? '<span class="poster-number">'+esc(number)+'</span>' : '')+
+              (count ? '<span class="poster-magnet">'+esc(String(count))+' 部</span>' : '')+
+            '</span>'+
+          '</div>';
+      }
       tile.addEventListener('click', () => openEntityFromItem(item, kind));
       grid.appendChild(tile);
     });
@@ -517,14 +551,29 @@
   }
 
   // ---------- Discover ----------
+  // 每个子页只在首次进入时拉一次数据，之后切回来直接复用已渲染的结果。
+  const loadedTabs = { browse:false, rankings:false, top250:false };
+  function activateDiscoverTab(v) {
+    document.querySelectorAll('.subtab[data-discover]').forEach(b => b.classList.toggle('active', b.dataset.discover === v));
+    el.browseControls.classList.toggle('hidden', v !== 'browse');
+    el.rankingsControls.classList.toggle('hidden', v !== 'rankings');
+    el.top250Controls.classList.toggle('hidden', v !== 'top250');
+  }
   document.querySelectorAll('.subtab[data-discover]').forEach(btn => btn.addEventListener('click', () => {
-    document.querySelectorAll('.subtab[data-discover]').forEach(b => b.classList.toggle('active', b===btn));
     const v = btn.dataset.discover;
-    el.browseControls.classList.toggle('hidden', v!=='browse');
-    el.rankingsControls.classList.toggle('hidden', v!=='rankings');
-    el.top250Controls.classList.toggle('hidden', v!=='top250');
+    activateDiscoverTab(v);
+    // 切到子页时自动加载一次，避免出现空白页
+    if (v === 'rankings') ensureRankings();
+    if (v === 'top250') ensureTop250();
   }));
   $('browseBtn').addEventListener('click', () => doBrowse(1));
+  $('rankBtn').addEventListener('click', () => doRankings());
+  $('topBtn').addEventListener('click', () => doTop250());
+
+  function ensureBrowse() { if (!loadedTabs.browse) { loadedTabs.browse = true; doBrowse(1); } }
+  function ensureRankings() { if (!loadedTabs.rankings) { loadedTabs.rankings = true; doRankings(); } }
+  function ensureTop250() { if (!loadedTabs.top250) { loadedTabs.top250 = true; doTop250(); } }
+
   async function doBrowse(page) {
     const params = new URLSearchParams({page:String(page), limit:'30', zone:el.browseZone.value, sort:el.browseSort.value});
     if (el.browseTag.value) params.set('tag', el.browseTag.value);
@@ -535,33 +584,44 @@
       state.results=data.items||[]; state.resultLabel='浏览结果';
       const ctx = { source:'browse', isMovie:true, params:{zone:el.browseZone.value, tag:el.browseTag.value, year:el.browseYear.value, month:el.browseMonth.value, sort:el.browseSort.value} };
       renderResults(el.discoverResults, state.results, state.resultLabel, true, page, ctx);
-    } catch(e) { toast('浏览失败：'+e.message,true); }
+    } catch(e) {
+      loadedTabs.browse = false;
+      toast('浏览失败：'+e.message,true);
+    }
   }
-  $('rankBtn').addEventListener('click', async () => {
+  async function doRankings() {
     const params = new URLSearchParams({kind:el.rankKind.value, period:el.rankPeriod.value});
     try {
       const data = await api('/api/rankings?'+params);
       const isMovie = data.kind==='movies';
-      state.results=data.items||[]; state.resultLabel='排行榜';
+      state.results=data.items||[]; state.resultLabel='排行榜 · '+(isMovie?'影片':kindLabel(data.kind));
       const ctx = { source:'rankings', isMovie, params:{kind:el.rankKind.value, period:el.rankPeriod.value} };
       renderResults(el.discoverResults, state.results, state.resultLabel, isMovie, 1, ctx);
-    } catch(e) { toast('加载失败：'+e.message,true); }
-  });
-  $('topBtn').addEventListener('click', async () => {
+    } catch(e) {
+      loadedTabs.rankings = false;
+      toast('加载失败：'+e.message,true);
+    }
+  }
+  async function doTop250() {
     const params = new URLSearchParams({year:el.topYear.value, zone:el.topZone.value});
     try {
       const data = await api('/api/top250?'+params);
       state.results=data.items||[]; state.resultLabel='TOP250';
       const ctx = { source:'top250', isMovie:true, params:{zone:el.topZone.value, year:el.topYear.value} };
       renderResults(el.discoverResults, state.results, state.resultLabel, true, 1, ctx);
-    } catch(e) { toast('加载失败：'+e.message,true); }
-  });
+    } catch(e) {
+      loadedTabs.top250 = false;
+      toast('加载失败：'+e.message,true);
+    }
+  }
 
   // ---------- Library ----------
   document.querySelectorAll('.subtab[data-library]').forEach(btn => btn.addEventListener('click', () => {
     document.querySelectorAll('.subtab[data-library]').forEach(b => b.classList.toggle('active', b===btn));
     loadLibrary(btn.dataset.library);
   }));
+  const LIB_LABELS = { watched:'已看', want:'想看', recent:'最近浏览', actors:'演员收藏', series:'系列收藏',
+    makers:'片商收藏', directors:'导演收藏', codes:'番号收藏', lists:'我的清单' };
   async function loadLibrary(kind) {
     if (!state.authed) {
       el.libraryHint.textContent = '登录后可使用已看、想看、最近、收藏和我的清单。';
@@ -577,7 +637,7 @@
       } else {
         const data = await api('/api/user?kind='+encodeURIComponent(kind));
         const isMovie = ['watched','want','recent'].includes(kind);
-        state.results=data.items||[]; state.resultLabel='我的库 · '+kind;
+        state.results=data.items||[]; state.resultLabel='我的库 · '+(LIB_LABELS[kind]||kind);
         el.libraryResults.innerHTML='';
         renderResults(el.libraryResults, state.results, state.resultLabel, isMovie, 1, {source:'user', isMovie, params:{kind}});
       }
