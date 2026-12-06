@@ -55,6 +55,10 @@ type Server struct {
 	// imageClient fetches covers and thumbnails for the browser. It shares the
 	// session's resolved proxy, so images work wherever SDK requests work.
 	imageClient *http.Client
+	// discover caches the home feed sections. They are single-page reads with a
+	// fixed sort, so serving them from memory for a few minutes is enough to stop
+	// tab-hopping from turning into repeated scraping.
+	discover *discoverCache
 	// pool rotates public read requests over the stored accounts. One account
 	// crawling thousands of pages looks like a scraper; dividing the load by the
 	// number of accounts keeps each one below its own rate limit.
@@ -97,6 +101,32 @@ func (s *Server) upstream() *session.Client {
 	return s.client
 }
 
+// upstreamRead runs a public read on the next rotating account. A stale account
+// left in auth.json would otherwise fail every turn it gets, which looks like a
+// broken feature rather than a dead token, so a rejected account is parked and
+// the read is retried on the next one.
+func upstreamRead[T any](s *Server, ctx context.Context, call func(*session.Client) (T, error)) (T, error) {
+	var zero T
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		c := s.upstream()
+		v, err := call(c)
+		if err == nil {
+			return v, nil
+		}
+		last = err
+		// Only an auth rejection is worth a different account; a timeout or a 5xx
+		// would burn another account for no reason.
+		if !s.coolIfRejected(c, err) {
+			return zero, err
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return zero, ctxErr
+		}
+	}
+	return zero, last
+}
+
 // New builds a Server. The client is created through the CLI session so the web
 // UI reuses the same config.toml, auth.json, device UUID and host selection.
 func New(client *session.Client, options *session.Options) (*Server, error) {
@@ -106,7 +136,7 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	}
 	s := &Server{
 		client: client, options: options, tasks: newTaskManager(), logs: newLogBuffer(500),
-		imageClient: newImageClient(client.Proxy()),
+		imageClient: newImageClient(client.Proxy()), discover: &discoverCache{},
 	}
 	s.rebuildPool()
 	if n := s.pool.Len(); n > 1 {
@@ -115,6 +145,7 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/options", s.handleOptions)
+	mux.HandleFunc("GET /api/discover", s.paced(s.handleDiscover))
 	mux.HandleFunc("GET /api/search", s.paced(s.handleSearch))
 	mux.HandleFunc("GET /api/detail", s.paced(s.handleDetail))
 	mux.HandleFunc("GET /api/magnets", s.paced(s.handleMagnets))
@@ -270,7 +301,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		FilterBy: r.URL.Query().Get("filter_by"),
 		Type:     r.URL.Query().Get("type"),
 	}
-	res, err := s.upstream().Search(r.Context(), q, opt)
+	res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+		return c.Search(r.Context(), q, opt)
+	})
 	if err != nil {
 		s.logf("error", "搜索「%s」失败：%v", q, err)
 		writeAPIError(w, err)
@@ -296,7 +329,9 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
 		return
 	}
-	detail, err := s.upstream().MovieDetail(r.Context(), id)
+	detail, err := upstreamRead(s, r.Context(), func(c *session.Client) (map[string]any, error) {
+		return c.MovieDetail(r.Context(), id)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -310,7 +345,9 @@ func (s *Server) handleMagnets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
 		return
 	}
-	magnets, err := s.upstream().MovieMagnets(r.Context(), id)
+	magnets, err := upstreamRead(s, r.Context(), func(c *session.Client) ([]map[string]any, error) {
+		return c.MovieMagnets(r.Context(), id)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -337,7 +374,9 @@ func (s *Server) handleComments(w http.ResponseWriter, r *http.Request) {
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	items, err := s.upstream().MovieComments(r.Context(), id, page, limit)
+	items, err := upstreamRead(s, r.Context(), func(c *session.Client) ([]map[string]any, error) {
+		return c.MovieComments(r.Context(), id, page, limit)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -351,7 +390,9 @@ func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
 		return
 	}
-	items, err := s.upstream().MovieAssets(r.Context(), id)
+	items, err := upstreamRead(s, r.Context(), func(c *session.Client) ([]javdb.MovieAsset, error) {
+		return c.MovieAssets(r.Context(), id)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -368,7 +409,9 @@ func (s *Server) handleRelatedLists(w http.ResponseWriter, r *http.Request) {
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	res, err := s.upstream().RelatedLists(r.Context(), id, page, limit)
+	res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+		return c.RelatedLists(r.Context(), id, page, limit)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -386,7 +429,9 @@ func (s *Server) handleListInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
 		return
 	}
-	info, err := s.upstream().ListInfo(r.Context(), id)
+	info, err := upstreamRead(s, r.Context(), func(c *session.Client) (map[string]any, error) {
+		return c.ListInfo(r.Context(), id)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -410,7 +455,9 @@ func (s *Server) handleListMovies(w http.ResponseWriter, r *http.Request) {
 		Sort:  r.URL.Query().Get("sort"),
 		Order: r.URL.Query().Get("order"),
 	}
-	res, err := s.upstream().EntityMovies(r.Context(), "list", id, opt)
+	res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+		return c.EntityMovies(r.Context(), "list", id, opt)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return

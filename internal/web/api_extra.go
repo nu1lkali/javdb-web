@@ -279,7 +279,9 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("main"); v != "" {
 		opt.Main = strings.Split(v, ",")
 	}
-	res, err := s.upstream().Browse(r.Context(), opt)
+	res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+		return c.Browse(r.Context(), opt)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -314,12 +316,16 @@ func (s *Server) handleEntity(w http.ResponseWriter, r *http.Request) {
 	}
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	id, err := s.upstream().ResolveEntity(r.Context(), kind, ref, q.Get("zone"))
+	id, err := upstreamRead(s, r.Context(), func(c *session.Client) (string, error) {
+		return c.ResolveEntity(r.Context(), kind, ref, q.Get("zone"))
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
 	}
-	detail, err := s.upstream().EntityDetail(r.Context(), kind, id)
+	detail, err := upstreamRead(s, r.Context(), func(c *session.Client) (map[string]any, error) {
+		return c.EntityDetail(r.Context(), kind, id)
+	})
 	if err != nil {
 		detail = map[string]any{"id": id}
 	}
@@ -327,7 +333,9 @@ func (s *Server) handleEntity(w http.ResponseWriter, r *http.Request) {
 		Zone: q.Get("zone"), Page: page, Limit: limit,
 		Sort: q.Get("sort"), Order: q.Get("order"),
 	}
-	res, err := s.upstream().EntityMovies(r.Context(), kind, id, opt)
+	res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+		return c.EntityMovies(r.Context(), kind, id, opt)
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -391,7 +399,9 @@ func (s *Server) handleRankings(w http.ResponseWriter, r *http.Request) {
 	}
 	switch kind {
 	case "actors":
-		res, err := s.upstream().RankingsActors(r.Context(), period)
+		res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+			return c.RankingsActors(r.Context(), period)
+		})
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -402,14 +412,18 @@ func (s *Server) handleRankings(w http.ResponseWriter, r *http.Request) {
 		if period == "year" {
 			period = "month"
 		}
-		res, err := s.upstream().RankingsPlayback(r.Context(), zone, period)
+		res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+			return c.RankingsPlayback(r.Context(), zone, period)
+		})
 		if err != nil {
 			writeAPIError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "items": nonNil(res.Named("movies"))})
 	case "movies":
-		res, err := s.upstream().RankingsMovies(r.Context(), zone, period)
+		res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+			return c.RankingsMovies(r.Context(), zone, period)
+		})
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -425,7 +439,9 @@ func (s *Server) handleTop250(w http.ResponseWriter, r *http.Request) {
 	startRank, _ := strconv.Atoi(q.Get("from"))
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	res, err := s.upstream().Top250(r.Context(), q.Get("zone"), q.Get("year"), startRank, page, limit, q.Get("ignore_watched") == "true")
+	res, err := upstreamRead(s, r.Context(), func(c *session.Client) (javdb.SearchResult, error) {
+		return c.Top250(r.Context(), q.Get("zone"), q.Get("year"), startRank, page, limit, q.Get("ignore_watched") == "true")
+	})
 	if err != nil {
 		writeAPIError(w, err)
 		return
