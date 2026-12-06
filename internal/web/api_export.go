@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/FlanChanXwO/javdb-cli/internal/session"
 	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
 )
 
@@ -211,14 +212,26 @@ func (s *Server) handleExportAll(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// exportCollectPage fetches one page with the next rotating account. A token
+// rejected upstream parks that account for a while, so a long crawl does not
+// keep retrying a dead one.
 func (s *Server) exportCollectPage(ctx context.Context, source string, p map[string]string, page, limit int) ([]map[string]any, error) {
+	c := s.upstream()
+	items, err := s.exportCollectPageWith(c, ctx, source, p, page, limit)
+	if err != nil {
+		s.coolIfRejected(c, err)
+	}
+	return items, err
+}
+
+func (s *Server) exportCollectPageWith(c *session.Client, ctx context.Context, source string, p map[string]string, page, limit int) ([]map[string]any, error) {
 	switch source {
 	case "search":
 		opt := javdb.SearchOptions{
 			Page: page, Limit: limit, Zone: p["zone"], Sort: p["sort"],
 			FilterBy: p["filter_by"], Type: p["type"],
 		}
-		res, err := s.client.Search(ctx, p["q"], opt)
+		res, err := c.Search(ctx, p["q"], opt)
 		if err != nil {
 			return nil, err
 		}
@@ -234,7 +247,7 @@ func (s *Server) exportCollectPage(ctx context.Context, source string, p map[str
 		if v := p["tag"]; v != "" {
 			opt.TagIDs = strings.Split(v, ",")
 		}
-		res, err := s.client.Browse(ctx, opt)
+		res, err := c.Browse(ctx, opt)
 		if err != nil {
 			return nil, err
 		}
@@ -244,7 +257,7 @@ func (s *Server) exportCollectPage(ctx context.Context, source string, p map[str
 		if kind == "" {
 			kind = "list"
 		}
-		res, err := s.client.EntityMovies(ctx, kind, p["id"], javdb.EntityMoviesOptions{
+		res, err := c.EntityMovies(ctx, kind, p["id"], javdb.EntityMoviesOptions{
 			Zone: p["zone"], Page: page, Limit: limit, Sort: p["sort"], Order: p["order"],
 		})
 		if err != nil {
@@ -252,7 +265,7 @@ func (s *Server) exportCollectPage(ctx context.Context, source string, p map[str
 		}
 		return res.Movies(), nil
 	case "related-lists":
-		res, err := s.client.RelatedLists(ctx, p["id"], page, limit)
+		res, err := c.RelatedLists(ctx, p["id"], page, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -265,7 +278,7 @@ func (s *Server) exportCollectPage(ctx context.Context, source string, p map[str
 		return res.Named("lists"), nil
 	case "top250":
 		from, _ := strconv.Atoi(p["from"])
-		res, err := s.client.Top250(ctx, p["zone"], p["year"], from, page, limit, p["ignore_watched"] == "true")
+		res, err := c.Top250(ctx, p["zone"], p["year"], from, page, limit, p["ignore_watched"] == "true")
 		if err != nil {
 			return nil, err
 		}
@@ -273,19 +286,19 @@ func (s *Server) exportCollectPage(ctx context.Context, source string, p map[str
 	case "rankings":
 		switch p["kind"] {
 		case "actors":
-			res, err := s.client.RankingsActors(ctx, p["period"])
+			res, err := c.RankingsActors(ctx, p["period"])
 			if err != nil {
 				return nil, err
 			}
 			return res.Named("actors"), nil
 		case "playback":
-			res, err := s.client.RankingsPlayback(ctx, p["filter_by"], p["period"])
+			res, err := c.RankingsPlayback(ctx, p["filter_by"], p["period"])
 			if err != nil {
 				return nil, err
 			}
 			return res.Named("movies"), nil
 		default:
-			res, err := s.client.RankingsMovies(ctx, p["type"], p["period"])
+			res, err := c.RankingsMovies(ctx, p["type"], p["period"])
 			if err != nil {
 				return nil, err
 			}
@@ -395,6 +408,37 @@ type magnetExportRow struct {
 	LtxSize     string `json:"ltx_size"`
 	LtxLink     string `json:"ltx_link"`
 	Status      string `json:"status"`
+	// Kept is the edition this run decided to keep, and KeptLink its magnet.
+	// A movie without the requested edition falls back to the main magnet and
+	// says so here, so the Excel column is never a silent lie.
+	Kept     string `json:"kept"`
+	KeptLink string `json:"kept_link"`
+	fallback bool
+}
+
+// Magnet version preference. A movie can have a main magnet plus a Chinese
+// subtitled edition and/or an LTX leak; the user picks one to keep for the whole
+// run, which keeps the exported list to one link per title.
+const (
+	preferMax   = "max"
+	preferCnsub = "cnsub"
+	preferLtx   = "ltx"
+	preferAll   = "all"
+)
+
+// exportNormalizePrefer accepts a few spellings and defaults to the main magnet,
+// so an older client that sends nothing keeps the previous behaviour.
+func exportNormalizePrefer(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case preferCnsub, "sub", "cn", "chinese":
+		return preferCnsub
+	case preferLtx:
+		return preferLtx
+	case preferAll:
+		return preferAll
+	default:
+		return preferMax
+	}
 }
 
 // minRequestInterval is the hard floor for gaps between upstream requests in
@@ -480,13 +524,17 @@ type MagnetExportStats struct {
 	Success int `json:"success"`
 	WithSub int `json:"with_sub"`
 	WithLtx int `json:"with_ltx"`
+	// Fallback counts movies that lacked the requested edition and were kept as
+	// the main magnet instead.
+	Fallback int `json:"fallback"`
 }
 
 // runMagnetsExport fetches magnets for each movie and applies the classification
 // rules. progress(done, total) is called after each movie so async tasks can
 // report a live progress bar.
-func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, delayMin, delayMax time.Duration, progress func(done, total int)) ([]magnetExportRow, MagnetExportStats) {
+func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, prefer string, delayMin, delayMax time.Duration, progress func(done, total int)) ([]magnetExportRow, MagnetExportStats) {
 	rows := make([]magnetExportRow, 0, len(movies))
+	prefer = exportNormalizePrefer(prefer)
 	total := len(movies)
 	for idx, movie := range movies {
 		if ctx.Err() != nil {
@@ -517,6 +565,7 @@ func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, 
 
 		var magnets []map[string]any
 		var err error
+		client := s.upstream()
 		for attempt := 0; attempt < 3; attempt++ {
 			if attempt > 0 {
 				// A retry is still an upstream request: it must observe the floor.
@@ -524,9 +573,14 @@ func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, 
 					return rows, MagnetExportStats{Total: len(rows)}
 				}
 			}
-			magnets, err = s.client.MovieMagnets(ctx, id)
+			magnets, err = client.MovieMagnets(ctx, id)
 			if err == nil {
 				break
+			}
+			if s.coolIfRejected(client, err) {
+				// This account is out; try the next one instead of retrying the
+				// same rejected token.
+				client = s.upstream()
 			}
 			if ctx.Err() != nil {
 				return rows, MagnetExportStats{Total: len(rows)}
@@ -564,6 +618,7 @@ func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, 
 			row.LtxSize = exportFormatSizeMB(exportMagnetSize(ltx))
 			row.LtxLink = javdb.MagnetURI(ltx)
 		}
+		s.applyMagnetPreference(&row, prefer)
 		rows = append(rows, row)
 		if progress != nil {
 			progress(idx+1, total)
@@ -578,11 +633,44 @@ func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, 
 		if row.LtxCount > 0 {
 			stats.WithLtx++
 		}
+		if row.fallback {
+			stats.Fallback++
+		}
 		if row.Status == "ok" {
 			stats.Success++
 		}
 	}
 	return rows, stats
+}
+
+// applyMagnetPreference records which edition this run keeps. When the requested
+// edition is missing the main magnet is kept instead and labelled, so a row never
+// claims an edition it does not have.
+func (s *Server) applyMagnetPreference(row *magnetExportRow, prefer string) {
+	switch prefer {
+	case preferCnsub:
+		row.Kept, row.KeptLink = "中字", row.SubLink
+	case preferLtx:
+		row.Kept, row.KeptLink = "LTX", row.LtxLink
+	case preferAll:
+		row.Kept = "全部"
+		return
+	default:
+		row.Kept, row.KeptLink = "主磁力", row.MaxLink
+	}
+	if row.KeptLink != "" {
+		return
+	}
+	row.fallback = true
+	row.Kept, row.KeptLink = "主磁力", row.MaxLink
+	switch {
+	case row.MaxLink == "":
+		row.Kept = "无磁力"
+	case prefer == preferCnsub:
+		row.Kept = "主磁力(无中字)"
+	case prefer == preferLtx:
+		row.Kept = "主磁力(无LTX)"
+	}
 }
 
 // handleMagnetsExport fetches magnets for each supplied movie and applies the
@@ -591,6 +679,8 @@ func (s *Server) handleMagnetsExport(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Movies  []map[string]any `json:"movies"`
 		DelayMs int              `json:"delay_ms"`
+		// Prefer selects which edition to keep: max|cnsub|ltx|all.
+		Prefer string `json:"prefer"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request: "+err.Error())
@@ -608,12 +698,14 @@ func (s *Server) handleMagnetsExport(w http.ResponseWriter, r *http.Request) {
 	// two concurrent crawls.
 	s.batchMu.Lock()
 	defer s.batchMu.Unlock()
-	rows, stats := s.runMagnetsExport(r.Context(), req.Movies, delayMin, delayMax, nil)
+	rows, stats := s.runMagnetsExport(r.Context(), req.Movies, req.Prefer, delayMin, delayMax, nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"rows":     rows,
 		"total":    stats.Total,
 		"with_sub": stats.WithSub,
 		"with_ltx": stats.WithLtx,
 		"success":  stats.Success,
+		"fallback": stats.Fallback,
+		"prefer":   exportNormalizePrefer(req.Prefer),
 	})
 }

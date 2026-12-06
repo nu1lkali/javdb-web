@@ -187,7 +187,36 @@ func buildClient(rt settings.Runtime, baseURL, token string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Client: sdkClient, proxy: rt.Proxy}, nil
+	// Remember the resolved route: sibling clients for other accounts must reuse
+	// it instead of re-running auto host selection (which costs a network probe).
+	return &Client{
+		Client: sdkClient,
+		proxy:  rt.Proxy,
+		route:  route{baseURL: baseURL, deviceUUID: rt.DeviceUUID, lang: rt.Lang},
+	}, nil
+}
+
+// route is the resolved upstream identity shared by every client of one run.
+type route struct {
+	baseURL    string
+	deviceUUID string
+	lang       string
+}
+
+// sibling builds another client on the same resolved route, acting as a
+// different account. Only the token differs, so no second host probe happens.
+func (c *Client) sibling(token string) (*Client, error) {
+	sdkClient, err := javdb.New(
+		javdb.WithHost(c.route.baseURL),
+		javdb.WithProxy(c.proxy),
+		javdb.WithToken(token),
+		javdb.WithDeviceUUID(c.route.deviceUUID),
+		javdb.WithLang(c.route.lang),
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{Client: sdkClient, proxy: c.proxy, route: c.route}, nil
 }
 
 // Proxy returns the proxy that was actually resolved for this client (flag,

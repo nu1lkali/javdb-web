@@ -490,7 +490,8 @@ func (s *Server) runListMagnetsTask(ctx context.Context, t *Task, p map[string]s
 
 	s.tasks.update(t, "running", 5, 0, len(items), "开始抓取磁力…")
 	delayMin, delayMax := resolveDelayRange(p)
-	rows, stats := s.runMagnetsExport(ctx, items, delayMin, delayMax,
+	prefer := exportNormalizePrefer(p["prefer"])
+	rows, stats := s.runMagnetsExport(ctx, items, prefer, delayMin, delayMax,
 		func(done, total int) {
 			if ctx.Err() != nil {
 				return
@@ -510,7 +511,8 @@ func (s *Server) runListMagnetsTask(ctx context.Context, t *Task, p map[string]s
 	}
 
 	header := []string{"番号", "标题", "发行日期", "磁力数", "最大-名称", "最大-大小", "最大-链接",
-		"中字数", "中字-名称", "中字-大小", "中字-链接", "LTX数", "LTX-名称", "LTX-大小", "LTX-链接", "状态"}
+		"中字数", "中字-名称", "中字-大小", "中字-链接", "LTX数", "LTX-名称", "LTX-大小", "LTX-链接", "状态",
+		"保留版本", "保留-链接"}
 	rowsOut := [][]string{header}
 	for _, r := range rows {
 		rowsOut = append(rowsOut, []string{
@@ -518,6 +520,7 @@ func (s *Server) runListMagnetsTask(ctx context.Context, t *Task, p map[string]s
 			r.MaxTitle, r.MaxSize, r.MaxLink,
 			strconv.Itoa(r.SubCount), r.SubTitle, r.SubSize, r.SubLink,
 			strconv.Itoa(r.LtxCount), r.LtxTitle, r.LtxSize, r.LtxLink, r.Status,
+			r.Kept, r.KeptLink,
 		})
 	}
 	fileName := "javdb-清单磁力-" + safeTaskName(p["title"]) + ".xls"
@@ -536,9 +539,16 @@ func (s *Server) runListMagnetsTask(ctx context.Context, t *Task, p map[string]s
 		links = append(links, link)
 	}
 	for _, r := range rows {
-		addLink(r.MaxLink)
-		addLink(r.SubLink)
-		addLink(r.LtxLink)
+		// One version per movie unless the user asked for everything: the point
+		// of choosing an edition is a list you can paste straight into a netdisk
+		// without picking duplicates by hand.
+		if prefer == preferAll {
+			addLink(r.MaxLink)
+			addLink(r.SubLink)
+			addLink(r.LtxLink)
+			continue
+		}
+		addLink(r.KeptLink)
 	}
 	var txtName string
 	var txtData []byte
@@ -552,18 +562,22 @@ func (s *Server) runListMagnetsTask(ctx context.Context, t *Task, p map[string]s
 	detailRows := make([][]string, 0, len(rows))
 	for _, r := range rows {
 		detailRows = append(detailRows, []string{
-			r.Number, r.Title, strconv.Itoa(r.MagnetCount), r.MaxSize, r.MaxLink, r.SubLink, r.LtxLink, r.Status,
+			r.Number, r.Title, strconv.Itoa(r.MagnetCount), r.MaxSize, r.MaxLink, r.SubLink, r.LtxLink, r.Kept, r.KeptLink, r.Status,
 		})
 	}
 	detail := &taskDetail{
-		Columns: []string{"番号", "标题", "磁力数", "最大-大小", "最大-链接", "中字-链接", "LTX-链接", "状态"},
+		Columns: []string{"番号", "标题", "磁力数", "最大-大小", "最大-链接", "中字-链接", "LTX-链接", "保留版本", "保留-链接", "状态"},
 		Rows:    detailRows,
 	}
 	s.tasks.finish(t, fileName, content, txtName, txtData, detail)
 
-	s.tasks.update(t, "done", 100, stats.Total, stats.Total,
-		fmt.Sprintf("完成：%d/%d 成功 · 中字 %d · LTX %d", stats.Success, stats.Total, stats.WithSub, stats.WithLtx))
-	s.logf("info", "任务完成：%s · 成功 %d/%d · 中字 %d · LTX %d", t.Title, stats.Success, stats.Total, stats.WithSub, stats.WithLtx)
+	note := fmt.Sprintf("完成：%d/%d 成功 · 中字 %d · LTX %d", stats.Success, stats.Total, stats.WithSub, stats.WithLtx)
+	if prefer != preferAll && stats.Fallback > 0 {
+		note += fmt.Sprintf(" · %d 部无对应版本已回退主磁力", stats.Fallback)
+	}
+	s.tasks.update(t, "done", 100, stats.Total, stats.Total, note)
+	s.logf("info", "任务完成：%s（保留版本 %s）· 成功 %d/%d · 中字 %d · LTX %d · 回退 %d",
+		t.Title, prefer, stats.Success, stats.Total, stats.WithSub, stats.WithLtx, stats.Fallback)
 }
 
 func (s *Server) runListAllTask(ctx context.Context, t *Task, p map[string]string) {

@@ -63,6 +63,7 @@ Available Commands:
   update      Check for or install updates
   want        List want-to-watch movies
   watched     List watched movies
+  web         Start the local Web UI (loopback only)
 
 Flags:
   -h, --help                help for javdb

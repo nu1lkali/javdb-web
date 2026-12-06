@@ -27,8 +27,9 @@
    'rankKind','rankZone','rankZoneWrap','rankPeriod','topYear','topZone',
    'browseControls','rankingsControls','top250Controls','libraryHint',
    'autoRelogin',
-   'taskList','refreshTasks','clearDoneTasks','taskDelayMin','taskDelayMax',
-   'listId','openListBtn','logPanel','logPause','logClear'
+   'taskList','refreshTasks','clearDoneTasks','taskDelayMin','taskDelayMax','magnetPrefer',
+   'listId','openListBtn','logPanel','logPause','logClear',
+   'imgViewer','imgViewerImg','imgViewerCap','imgViewerClose'
   ].forEach(id => el[id] = $(id));
   let taskPollTimer = null;
 
@@ -73,6 +74,25 @@
     el.taskDelayMax.addEventListener('change', commit);
   }
 
+  // Which magnet edition an export keeps. Persisted like the delay window, so a
+  // user who always wants the Chinese version does not re-pick it every run.
+  const PREFER_KEY = 'javdb_magnet_prefer';
+  const PREFER_VALUES = ['max', 'cnsub', 'ltx', 'all'];
+  const PREFER_LABEL = { max:'主磁力', cnsub:'中文版', ltx:'LTX版', all:'全部版本' };
+  function magnetPrefer() {
+    const v = el.magnetPrefer ? el.magnetPrefer.value : '';
+    return PREFER_VALUES.indexOf(v) >= 0 ? v : 'max';
+  }
+  function initMagnetPrefer() {
+    if (!el.magnetPrefer) return;
+    let saved = localStorage.getItem(PREFER_KEY) || 'max';
+    if (PREFER_VALUES.indexOf(saved) < 0) saved = 'max';
+    el.magnetPrefer.value = saved;
+    el.magnetPrefer.addEventListener('change', () => {
+      localStorage.setItem(PREFER_KEY, magnetPrefer());
+    });
+  }
+
   function text(v) {
     if (v === null || v === undefined) return '';
     if (typeof v === 'string') return v;
@@ -88,6 +108,56 @@
   // browser caches that may hold a previously broken payload for 24h.
   const IMAGE_VER = '2';
   function imgUrl(u) { return u ? '/api/image?url=' + encodeURIComponent(u) + '&v=' + IMAGE_VER : ''; }
+
+  // JavDB serves a small cover variant for thumbnails and a full one for the
+  // detail page. Enlarging swaps the path; if that file does not exist the
+  // viewer falls back to whatever the thumbnail already loaded.
+  function largeCoverUrl(u) {
+    if (!u) return '';
+    return u.indexOf('/small_covers/') !== -1 ? u.replace('/small_covers/', '/covers/') : u;
+  }
+
+  function openImageViewer(url, caption) {
+    if (!url || !el.imgViewer || !el.imgViewerImg) return;
+    const img = el.imgViewerImg;
+    el.imgViewer.classList.remove('hidden');
+    el.imgViewer.classList.add('loading');
+    img.alt = caption || '封面';
+    img.dataset.fallback = url;
+    img.dataset.tried = '';
+    img.onload = () => el.imgViewer.classList.remove('loading');
+    img.onerror = () => {
+      if (img.dataset.tried !== 'fallback') {
+        img.dataset.tried = 'fallback';
+        img.src = imgUrl(img.dataset.fallback);
+        return;
+      }
+      el.imgViewer.classList.remove('loading');
+    };
+    img.src = imgUrl(largeCoverUrl(url));
+    if (el.imgViewerCap) el.imgViewerCap.textContent = caption || '';
+    document.body.classList.add('viewer-open');
+  }
+
+  function closeImageViewer() {
+    if (!el.imgViewer || el.imgViewer.classList.contains('hidden')) return;
+    el.imgViewer.classList.add('hidden');
+    if (el.imgViewerImg) {
+      el.imgViewerImg.removeAttribute('src');
+      el.imgViewerImg.onload = null;
+      el.imgViewerImg.onerror = null;
+    }
+    document.body.classList.remove('viewer-open');
+  }
+
+  // One delegated handler serves every zoomable image: list thumbnails, the
+  // detail cover and the preview gallery all just carry data-zoom.
+  document.addEventListener('click', e => {
+    const node = e.target && e.target.closest ? e.target.closest('[data-zoom]') : null;
+    if (!node) return;
+    e.preventDefault();
+    openImageViewer(node.dataset.zoom, node.dataset.zoomTitle || '');
+  });
 
   async function api(path, options) {
     const resp = await fetch(path, options);
@@ -135,6 +205,7 @@
       const [health, accounts] = await Promise.all([api('/api/health'), api('/api/auth/accounts')]);
       state.authed = !!health.authenticated;
       state.accounts = accounts.accounts || [];
+      state.rotation = Number(accounts.rotation) || 0;
       el.health.className = 'health ' + (state.authed ? 'ok' : 'ok');
       el.health.innerHTML = '<span class="dot"></span>' + (state.authed ? '本地服务 · 已登录' : '本地服务 · 未登录');
       el.authBtn.textContent = state.authed ? '账号 (' + state.accounts.length + ')' : '登录';
@@ -219,6 +290,7 @@
         source:'search', isMovie: data.key === 'movies',
         itemKind: kindFromSearchKey(data.key),
         params: exportParams,
+        pageSize: Number(exportParams.limit) || 30,
         pager: p => doSearch(p, exportParams),
       };
       renderResults(el.searchResults, state.results, state.resultLabel, ctx.isMovie, page, ctx);
@@ -287,12 +359,16 @@
     // Pagination belongs to the data source that produced these results: each
     // caller supplies ctx.pager, so a drawer page never scrolls the search
     // results underneath it. Single-shot sources opt out entirely.
+    // Pagination gets its own bar under the results (appendPager), so the header
+    // keeps only the view toggle and the export buttons.
     const canPage = !(exportCtx && exportCtx.singlePage);
-    if (canPage && page && page > 1) actions.appendChild(makeBtn('上一页', () => gotoPage(exportCtx, page-1)));
-    if (canPage && items.length) actions.appendChild(makeBtn('下一页', () => gotoPage(exportCtx, page+1)));
-    actions.appendChild(makeBtn('导出本页 Excel', () => exportItems(items, label, isMovie, 'excel')));
-    actions.appendChild(makeBtn('导出本页 TXT', () => exportItems(items, label, isMovie, 'txt')));
-    if (exportCtx && exportCtx.source) actions.appendChild(makeBtn('导出全部', () => exportAll(exportCtx, label)));
+    // Page-scoped exports are named after what they cover. Inside a list drawer
+    // the whole-list export belongs to the drawer's own bar above, so this grid
+    // does not offer a second, differently-named "export everything".
+    const listPage = !!(exportCtx && exportCtx.source === 'list-movies');
+    actions.appendChild(makeBtn('本页 Excel', () => exportItems(items, label, isMovie, 'excel')));
+    actions.appendChild(makeBtn('本页 TXT', () => exportItems(items, label, isMovie, 'txt')));
+    if (exportCtx && exportCtx.source && !listPage) actions.appendChild(makeBtn('全部页 Excel（后台）', () => exportAll(exportCtx, label)));
     head.appendChild(actions);
     card.appendChild(head);
 
@@ -300,12 +376,79 @@
       const empty = document.createElement('div');
       empty.className = 'empty';
       empty.textContent = emptyHintFor(exportCtx && exportCtx.source);
-      card.appendChild(empty); slot.appendChild(card); return;
+      card.appendChild(empty);
+      if (canPage && page) appendPager(card, exportCtx, page, 0);
+      slot.appendChild(card); return;
     }
 
     if (displayMode() === 'wall') renderWall(card, items, isMovie, exportCtx);
     else renderTable(card, items, isMovie, exportCtx);
+    // The pager knows the page size, so a short page marks the real last page and
+    // the numbers stop at it instead of running off into empty pages.
+    if (canPage && page) appendPager(card, exportCtx, page, items.length);
     slot.appendChild(card);
+  }
+
+  // Upstream returns no total count, so the pager shows the first page, a window
+  // around the current one and a jump box. Once a short page has been seen the
+  // exact last page is known and the numbers are capped there.
+  function appendPager(card, ctx, page, count) {
+    if (!ctx || typeof ctx.pager !== 'function') return;
+    if (ctx.pageSize && count < ctx.pageSize) ctx.maxPage = Math.max(1, count === 0 ? page - 1 : page);
+    const max = ctx.maxPage || 0;
+    const bar = document.createElement('div');
+    bar.className = 'pager';
+
+    const add = (label, target, opts) => {
+      const o = opts || {};
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'page-btn' + (o.active ? ' active' : '');
+      b.textContent = label;
+      if (o.active) b.setAttribute('aria-current', 'page');
+      if (o.disabled) b.disabled = true;
+      else b.addEventListener('click', () => gotoPage(ctx, target));
+      bar.appendChild(b);
+    };
+    const gap = () => {
+      const s = document.createElement('span');
+      s.className = 'page-gap';
+      s.textContent = '…';
+      bar.appendChild(s);
+    };
+
+    add('‹', page - 1, { disabled: page <= 1 });
+    const from = Math.max(1, page - 2);
+    const to = max ? Math.min(max, page + 2) : page + 2;
+    if (from > 1) { add('1', 1); if (from > 2) gap(); }
+    for (let p = from; p <= to; p++) add(String(p), p, { active: p === page });
+    if (max) { if (to < max - 1) gap(); if (to < max) add(String(max), max); }
+    else gap();
+    add('›', page + 1, { disabled: max ? page >= max : false });
+
+    const jump = document.createElement('span');
+    jump.className = 'pager-jump';
+    const label = document.createElement('span');
+    label.textContent = '跳至';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '1';
+    input.placeholder = '页码';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'page-btn';
+    go.textContent = '跳转';
+    const submit = () => {
+      const p = parseInt(input.value, 10);
+      if (!isFinite(p) || p < 1 || p === page) return;
+      gotoPage(ctx, p);
+    };
+    go.addEventListener('click', submit);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    jump.appendChild(label); jump.appendChild(input); jump.appendChild(go);
+    bar.appendChild(jump);
+
+    card.appendChild(bar);
   }
 
   function gotoPage(ctx, page) {
@@ -360,6 +503,13 @@
           m.textContent = '磁力 ' + item.magnets_count;
           meta.appendChild(m);
         }
+        // Search and list rows carry a rating; showing it helps choosing between
+        // covers that look equally interesting.
+        if (item.score) {
+          const s = document.createElement('span'); s.className = 'poster-score';
+          s.textContent = '★ ' + text(item.score);
+          meta.appendChild(s);
+        }
         info.appendChild(title); info.appendChild(meta);
         tile.appendChild(info);
       } else {
@@ -370,9 +520,16 @@
         kindTag.className = 'poster-kind'; kindTag.textContent = kindLabel(kind);
         const title = document.createElement('span');
         title.className = 'poster-text-title'; title.title = name; title.textContent = name;
-        if (count) {
+        // List rows (my lists, related lists) return size, views, collections
+        // and a default flag; a single meta line keeps the tile compact.
+        const sub = [];
+        if (count) sub.push(count + ' 部');
+        if (Number(item.views_count)) sub.push('浏览 ' + fmtNum(item.views_count));
+        if (Number(item.collections_count)) sub.push('收藏 ' + fmtNum(item.collections_count));
+        if (item.is_default) sub.push('默认');
+        if (sub.length) {
           const c = document.createElement('span'); c.className = 'poster-magnet';
-          c.textContent = count + ' 部';
+          c.textContent = sub.join(' · ');
           meta.appendChild(c);
         }
         textWrap.appendChild(kindTag); textWrap.appendChild(title); textWrap.appendChild(meta);
@@ -394,29 +551,77 @@
     const wrap = document.createElement('div');
     wrap.className = 'table-wrap';
     const table = document.createElement('table');
-    table.innerHTML = '<thead><tr><th>封面</th><th>名称</th><th>番号</th><th>ID</th><th>类型</th><th>发行日期</th><th>磁力</th><th>操作</th></tr></thead>';
+    table.className = 'result-table';
+    // Three columns, not eight. One column per field needed more width than the
+    // 560px drawer has, so the action buttons spilled past the right edge and
+    // "想看" could not be clicked. Everything secondary moved to a meta line
+    // under the title, where it truncates instead of pushing its neighbours.
+    table.innerHTML =
+      '<colgroup><col class="c-cover"><col class="c-name"><col class="c-ops"></colgroup>' +
+      '<thead><tr><th>封面</th><th>名称</th><th>操作</th></tr></thead>';
     const tbody = document.createElement('tbody');
     items.forEach(item => {
       const tr = document.createElement('tr');
-      const name = text(item.title || item.name || item.name_zht || item.number || item.code || '');
+      const name = text(item.title || item.name || item.name_zht || item.number || item.code || idOf(item));
       const number = text(item.number || item.code || '');
       const kind = kindFor(item, ctx);
       const cover = coverOf(item);
-      tr.innerHTML = '<td class="col-cover">' + (cover ? '<img class="thumb" src="'+esc(imgUrl(cover))+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">' : '') + '</td>' +
-        '<td><a class="row-link" href="#">' + esc(name) + '</a></td>' +
-        '<td class="col-number">' + esc(number) + '</td>' +
-        '<td>' + esc(idOf(item)) + '</td>' +
-        '<td>' + esc(kindLabel(kind)) + '</td>' +
-        '<td>' + esc(text(item.release_date).slice(0,10)) + '</td>' +
-        '<td>' + esc(String(item.magnets_count || '-')) + '</td><td></td>';
-      tr.querySelector('.row-link').addEventListener('click', e => { e.preventDefault(); openEntityFromItem(item, kind); });
-      const ops = tr.querySelector('td:last-child');
-      ops.appendChild(makeBtn('详情', () => openEntityFromItem(item, kind), 'link-btn'));
-      if (isMovie) ops.appendChild(makeBtn('磁力', () => openEntityFromItem(item, 'movie', 'magnets'), 'link-btn'));
-      if (state.authed && isMovie && idOf(item)) {
-        ops.appendChild(makeBtn('已看', () => markMovie(idOf(item), 'watched'), 'link-btn'));
-        ops.appendChild(makeBtn('想看', () => markMovie(idOf(item), 'want_watch'), 'link-btn'));
+
+      const coverCell = document.createElement('td');
+      coverCell.className = 'col-cover';
+      if (cover) {
+        // A button, not a bare img: the cover is focusable and has a label.
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'thumb-btn';
+        btn.title = '点击放大封面';
+        btn.setAttribute('aria-label', '放大封面：' + name);
+        btn.dataset.zoom = cover;
+        btn.dataset.zoomTitle = name;
+        const img = document.createElement('img');
+        img.className = 'thumb';
+        img.src = imgUrl(cover);
+        img.alt = '';
+        img.loading = 'lazy';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', () => img.remove());
+        btn.appendChild(img);
+        coverCell.appendChild(btn);
       }
+
+      const nameCell = document.createElement('td');
+      nameCell.className = 'col-name';
+      const link = document.createElement('a');
+      link.className = 'row-link';
+      link.href = '#';
+      link.title = name;
+      link.textContent = name;
+      link.addEventListener('click', e => { e.preventDefault(); openEntityFromItem(item, kind); });
+      nameCell.appendChild(link);
+      const meta = [];
+      if (number) meta.push(number);
+      if (kind) meta.push(kindLabel(kind));
+      const date = text(item.release_date).slice(0, 10);
+      if (date) meta.push(date);
+      if (item.magnets_count) meta.push('磁力 ' + item.magnets_count);
+      if (item.score) meta.push('★ ' + text(item.score));
+      if (meta.length) {
+        const sub = document.createElement('div');
+        sub.className = 'row-meta';
+        sub.textContent = meta.join(' · ');
+        nameCell.appendChild(sub);
+      }
+
+      const opsCell = document.createElement('td');
+      opsCell.className = 'col-ops';
+      opsCell.appendChild(makeBtn('详情', () => openEntityFromItem(item, kind), 'link-btn'));
+      if (isMovie) opsCell.appendChild(makeBtn('磁力', () => openEntityFromItem(item, 'movie', 'magnets'), 'link-btn'));
+      if (state.authed && isMovie && idOf(item)) {
+        opsCell.appendChild(makeBtn('已看', () => markMovie(idOf(item), 'watched'), 'link-btn'));
+        opsCell.appendChild(makeBtn('想看', () => markMovie(idOf(item), 'want_watch'), 'link-btn'));
+      }
+
+      tr.appendChild(coverCell); tr.appendChild(nameCell); tr.appendChild(opsCell);
       tbody.appendChild(tr);
     });
     table.appendChild(tbody); wrap.appendChild(table); card.appendChild(wrap);
@@ -479,7 +684,19 @@
   }
   try { if (localStorage.getItem(DRAWER_WIDE_KEY) === '1') setDrawerWide(true); } catch (_) { /* private mode */ }
 
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!el.drawer.classList.contains('hidden')) closeViewer(); else $('authModal').classList.add('hidden'); } });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    // The image viewer sits on top of everything, so it closes first.
+    if (el.imgViewer && !el.imgViewer.classList.contains('hidden')) { closeImageViewer(); return; }
+    if (!el.drawer.classList.contains('hidden')) closeViewer();
+    else $('authModal').classList.add('hidden');
+  });
+  if (el.imgViewerClose) el.imgViewerClose.addEventListener('click', closeImageViewer);
+  if (el.imgViewer) el.imgViewer.addEventListener('click', e => {
+    // Clicking the backdrop or the picture itself dismisses it; the caption and
+    // the close button keep their own behaviour.
+    if (e.target === el.imgViewer || e.target === el.imgViewerImg) closeImageViewer();
+  });
 
   // Every drawer open/back/close bumps the generation; only the response that
   // belongs to the current generation may render content or bind actions.
@@ -495,9 +712,23 @@
     el.drawerTitle.textContent = cur.title || kindLabel(cur.kind);
     el.drawerBody.innerHTML = '<p class="muted">加载中…</p>';
     const seq = ++state.drawerSeq;
-    if (cur.kind === 'movie') loadMovie(cur, seq);
+    if (cur.kind === 'movie') {
+      // The row-level magnet button opens this drawer for magnets only: the full
+      // detail is one click away, and repeating it here buries the list.
+      if (cur.tab === 'magnets') renderMagnetsOnly(cur, seq);
+      else loadMovie(cur, seq);
+    }
     else if (cur.kind === 'list') loadList(cur, seq);
     else loadEntity(cur, seq);
+  }
+
+  // Magnet-only view: a short hint line plus the same magnet rows (name, size,
+  // subtitle flags, copy button) the detail page uses.
+  function renderMagnetsOnly(cur, seq) {
+    el.drawerBody.innerHTML =
+      '<div class="magnets-only"><p class="export-note">仅显示磁力链接，点「复制」即可粘贴到下载工具。</p>' +
+      '<div id="vMagnets"><p class="muted">加载中…</p></div></div>';
+    loadMagnets(cur.id, seq, $('vMagnets'));
   }
 
   function openEntityFromItem(item, kind, tab) {
@@ -514,11 +745,42 @@
       const detail = await api('/api/detail?id=' + encodeURIComponent(cur.id));
       if (!drawerActive(seq, cur)) return;
       const cover = detail.cover_url || detail.thumb_url || detail.cover || detail.image;
-      const fields = [['番号',detail.number],['标题',detail.title],['发行日期',detail.release_date],
-        ['时长',detail.duration],['评分',detail.score],['磁力数',detail.magnets_count],
+      const fields = [['番号',detail.number],['标题',detail.title],['原标题',detail.origin_title],
+        ['发行日期',detail.release_date],['时长',detail.duration],['评分',detail.score],
         ['片商',detail.maker_name],['系列',detail.series_name],['导演',detail.director_name],
-        ['发行商',detail.publisher_name],['演员',detail.actors],['标签',detail.tags],['简介',detail.summary]];
-      let html = cover ? '<img class="cover" src="'+esc(imgUrl(text(cover)))+'" alt="cover" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">' : '';
+        ['发行商',detail.publisher_name],['播放源',detail.play_sources],
+        ['演员',detail.actors],['标签',detail.tags],['简介',detail.summary]];
+      let html = cover ? '<img class="cover" src="'+esc(imgUrl(text(cover)))+'" alt="cover" data-zoom="'+esc(text(cover))+'" data-zoom-title="'+esc(text(detail.title||detail.number||''))+'" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">' : '';
+      // Flags and counters ship with the detail payload but were never rendered:
+      // a one-line badge row and a small stat strip surface them without pushing
+      // the fields table down.
+      const zoneLabel = ({0:'有码',1:'无码',2:'欧美',3:'FC2'})[detail.type];
+      const previewUrl = detail.preview_video_url ? safeHttpUrl(detail.preview_video_url) : '';
+      const badges = [];
+      if (detail.can_play) badges.push(['可播放','ok','']);
+      if (detail.has_cnsub) badges.push(['中文字幕','sub','']);
+      if (zoneLabel) badges.push([zoneLabel,'','']);
+      if (previewUrl) badges.push(['预览视频','info',previewUrl]);
+      if (badges.length) {
+        html += '<div class="badge-row">' + badges.map(([tone, cls, href]) => {
+          const cls2 = 'badge' + (cls ? ' badge-'+cls : '');
+          return href
+            ? '<a class="'+cls2+' badge-link" href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+esc(tone)+' ↗</a>'
+            : '<span class="'+cls2+'">'+esc(tone)+'</span>';
+        }).join('') + '</div>';
+      }
+      const stats = [['想看',detail.want_watch_count],['看过',detail.watched_count],
+        ['评论',detail.comments_count],['磁力',detail.magnets_count]]
+        .map(([k,v]) => [k, fmtNum(v)]).filter(pair => pair[1]);
+      if (stats.length) {
+        html += '<div class="stat-row">' + stats.map(([k,v]) =>
+          '<div class="stat"><span class="stat-value">'+esc(v)+'</span><span class="stat-label">'+esc(k)+'</span></div>').join('') + '</div>';
+      }
+      const ranks = Array.isArray(detail.top_rankings) ? detail.top_rankings : [];
+      if (ranks.length) {
+        html += '<div class="rank-row">' + ranks.map(r =>
+          '<span class="rank-chip">'+esc(text(r.title||'榜单'))+' · 第 '+esc(String(r.ranking||'-'))+' 名</span>').join('') + '</div>';
+      }
       // Preview images gallery (large_url preferred, fallback thumb_url).
       const previews = detail.preview_images || [];
       const previewUrls = previews.map(p => {
@@ -527,8 +789,8 @@
       }).filter(Boolean);
       if (previewUrls.length) {
         html += '<h3 class="section-title">预览图</h3><div class="preview-gallery">';
-        previewUrls.forEach(u => {
-          html += '<img src="'+esc(imgUrl(u))+'" alt="preview" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">';
+        previewUrls.forEach((u, i) => {
+          html += '<img src="'+esc(imgUrl(u))+'" alt="preview" loading="lazy" referrerpolicy="no-referrer" data-zoom="'+esc(u)+'" data-zoom-title="预览图 '+(i+1)+' / '+previewUrls.length+'" onerror="this.style.display=\'none\'">';
         });
         html += '</div>';
       }
@@ -544,9 +806,9 @@
       html += '<h3 class="section-title">相关清单</h3><div id="vRelated">加载中…</div>';
       html += '<h3 class="section-title">关联实体</h3><div id="vLinked">加载中…</div>';
       html += '<h3 class="section-title">相关影片</h3><div id="vRelatedMovies">加载中…</div>';
-      html += '<h3 class="section-title">磁力链接</h3><div id="vMagnets">加载中…</div>';
+      html += '<h3 class="section-title">磁力链接 <span class="section-count">'+esc(String(detail.magnets_count||0))+'</span></h3><div id="vMagnets">加载中…</div>';
       html += '<h3 class="section-title">资源</h3><div id="vAssets">加载中…</div>';
-      html += '<h3 class="section-title">评论</h3><div id="vComments">加载中…</div>';
+      html += '<h3 class="section-title">评论 <span class="section-count">'+esc(fmtNum(detail.comments_count)||'0')+'</span></h3><div id="vComments">加载中…</div>';
       el.drawerBody.innerHTML = html;
       el.drawerBody.querySelectorAll('[data-mark]').forEach(b => b.addEventListener('click', () => {
         const s = b.dataset.mark;
@@ -563,6 +825,18 @@
     if (Array.isArray(v)) return v.map(x => (x && typeof x === 'object') ? text(x.name||x.title||x.id) : text(x)).join(', ');
     if (typeof v === 'object') return text(v.name||v.title||v.id||JSON.stringify(v));
     return text(v);
+  }
+
+  // Counts on a detail page run into the tens of thousands, so they are shown
+  // as 4.1万 rather than a six-digit number that breaks the row.
+  function fmtNum(v) {
+    const n = Number(v);
+    if (!isFinite(n) || n <= 0) return '';
+    if (n >= 10000) {
+      const w = n / 10000;
+      return (w >= 10 ? w.toFixed(0) : w.toFixed(1).replace(/\.0$/, '')) + '万';
+    }
+    return String(n);
   }
 
   async function loadMovieSections(id, seq) {
@@ -603,7 +877,14 @@
       box.innerHTML = '';
       items.forEach(l => {
         const b = document.createElement('button'); b.className = 'list-card';
-        b.innerHTML = '<span class="list-name">'+esc(text(l.name||l.title||l.name_zht||'清单'))+'</span><span class="list-meta">'+(l.movies_count||0)+' 部 →</span>';
+        // A list row can carry its size, views and collections; they make the
+        // difference between two similarly named lists visible at a glance.
+        const parts = [(l.movies_count||0)+' 部'];
+        if (Number(l.views_count)) parts.push('浏览 '+fmtNum(l.views_count));
+        if (Number(l.collections_count)) parts.push('收藏 '+fmtNum(l.collections_count));
+        const badge = l.is_default ? '<span class="badge badge-ok badge-sm">默认</span>' : '';
+        b.innerHTML = '<span class="list-name">'+esc(text(l.name||l.title||l.name_zht||'清单'))+badge+'</span>'+
+          '<span class="list-meta">'+esc(parts.join(' · '))+' →</span>';
         b.addEventListener('click', () => openEntity('list', text(l.id), text(l.name||l.title||l.name_zht||'清单')));
         box.appendChild(b);
       });
@@ -629,8 +910,8 @@
     } catch (e) { box.innerHTML = '<p class="muted">加载失败</p>'; }
   }
 
-  async function loadMagnets(id, seq) {
-    const box = $('vMagnets'); if (!box) return;
+  async function loadMagnets(id, seq, host) {
+    const box = host || $('vMagnets'); if (!box) return;
     try {
       const data = await api('/api/magnets?id='+encodeURIComponent(id));
       if (seq !== state.drawerSeq) return;
@@ -640,10 +921,31 @@
       uris.forEach((uri,i) => {
         const m = items[i]||{}, size = Number(m.size||0);
         const div = document.createElement('div'); div.className='magnet';
+        // The payload also carries file count, upload date and a PikPak save
+        // link; showing them turns a bare hash into something you can judge
+        // before copying.
+        const sizeText = size ? (size >= 1024 ? (size/1024).toFixed(1)+' GB' : size+' MB') : '';
+        const files = Number(m.files_count||0);
+        const when = text(m.created_at||'').replace('T',' ').slice(0,10);
+        const meta = [sizeText, m.cnsub?'中文字幕':'', m.hd?'HD':'',
+          files?files+' 个文件':'', when].filter(Boolean).join(' · ');
         div.innerHTML = '<div class="m-name">'+esc(text(m.name||m.title||('磁力 '+(i+1))))+'</div>' +
-          '<div class="m-meta">'+esc((size>=1024?(size/1024).toFixed(1)+' GB':size+' MB') + (m.cnsub?' · 中文字幕':'')+(m.hd?' · HD':''))+'</div>' +
+          '<div class="m-meta">'+esc(meta)+'</div>' +
           '<code>'+esc(uri)+'</code>';
-        div.appendChild(makeBtn('复制', () => navigator.clipboard.writeText(uri).then(()=>toast('已复制')), 'link-btn'));
+        const ops = document.createElement('div');
+        ops.className = 'm-ops';
+        ops.appendChild(makeBtn('复制磁力', () => navigator.clipboard.writeText(uri).then(()=>toast('已复制')), 'link-btn'));
+        const pak = m.pikpak_url ? safeHttpUrl(m.pikpak_url) : '';
+        if (pak) {
+          const a = document.createElement('a');
+          a.className = 'link-btn';
+          a.href = pak;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = '存到 PikPak';
+          ops.appendChild(a);
+        }
+        div.appendChild(ops);
         box.appendChild(div);
       });
     } catch (e) { box.innerHTML='<p class="muted">加载失败：'+esc(e.message)+'</p>'; }
@@ -684,7 +986,24 @@
       if (seq !== state.drawerSeq) return;
       const items = data.items||[];
       if (!items.length) { box.innerHTML='<p class="muted">暂无评论</p>'; return; }
-      box.innerHTML = items.map(c => '<div class="comment"><strong>'+esc(text(c.user||c.username||'匿名'))+'</strong> '+esc(text(c.content||c.comment||c.body||''))+'</div>').join('');
+      // Author, score and date form one header line; the text gets its own block
+      // so a long nickname cannot squeeze the body into a narrow column.
+      box.innerHTML = items.map(c => {
+        const user = text(c.username || c.user || '匿名');
+        const body = text(c.content || '');
+        const when = text(c.created_at || '').replace('T', ' ').slice(0, 16);
+        const status = text(c.status_title || '');
+        const score = Math.max(0, Math.min(5, Number(c.score) || 0));
+        const likes = Number(c.likes_count) || 0;
+        const stars = score ? '<span class="comment-score" title="评分 '+score+'/5">'+'★'.repeat(score)+'☆'.repeat(5-score)+'</span>' : '';
+        return '<div class="comment">' +
+          '<div class="comment-head"><span class="comment-user">'+esc(user)+'</span>' +
+            (status ? '<span class="comment-status">'+esc(status)+'</span>' : '') +
+            stars + '<span class="comment-time">'+esc(when)+'</span></div>' +
+          '<div class="comment-body">'+esc(body)+'</div>' +
+          (likes ? '<div class="comment-foot"><span class="comment-likes">♥ '+likes+'</span></div>' : '') +
+        '</div>';
+      }).join('');
     } catch (e) { box.innerHTML='<p class="muted">加载失败</p>'; }
   }
 
@@ -705,11 +1024,16 @@
         html += '<dt>'+esc(k)+'</dt><dd>'+esc(fmt(v))+'</dd>';
       });
       html += '<dt>清单 ID</dt><dd>'+esc(cur.id)+'</dd></dl>';
-      html += '<div class="actions" id="listExportBar"></div><div id="vListMovies">加载中…</div>';
+      // Export scope is spelled out once, above the buttons: these cover the
+      // whole list and run in the background, unlike the per-page buttons in
+      // the movie grid below, which only cover what is on screen.
+      html += '<div class="export-block"><div class="export-note">整个清单 · 后台任务，完成后在「任务」页下载</div>'+
+              '<div class="actions" id="listExportBar"></div></div><div id="vListMovies">加载中…</div>';
       el.drawerBody.innerHTML = html;
-      $('listExportBar').appendChild(makeBtn('导出清单全部影片 Excel', () => exportListAll(cur)));
-      $('listExportBar').appendChild(makeBtn('导出清单磁力 Excel', () => exportMagnetsReport(cur)));
-      $('listExportBar').appendChild(makeBtn('导出磁力 TXT（纯链接）', () => exportMagnetsReport(cur, true)));
+      $('listExportBar').appendChild(makeBtn('影片清单 Excel', () => exportListAll(cur)));
+      // The label names the edition the run will keep, so the choice made on the
+      // task page is visible right where the export is triggered.
+      $('listExportBar').appendChild(makeBtn('磁力清单 Excel + TXT（'+(PREFER_LABEL[magnetPrefer()]||'主磁力')+'）', () => exportMagnetsReport(cur)));
       await loadListPage(cur, 1);
     } catch (e) {
       if (drawerActive(seq, cur)) el.drawerBody.innerHTML = '<p class="status">加载失败：'+esc(e.message)+'</p>';
@@ -727,6 +1051,7 @@
       const ctx = {
         source:'list-movies', isMovie:true, itemKind:'movie',
         params:{id:cur.id, kind:'list'},
+        pageSize: 50,
         pager: p => loadListPage(cur, p),
       };
       renderResults(box, state.results, state.resultLabel, true, page, ctx);
@@ -764,6 +1089,7 @@
     const ctx = {
       source:'entity', isMovie:true, itemKind:'movie',
       params:{id:cur.id, kind:cur.kind},
+      pageSize: 30,
       pager: p => loadEntityPage(cur, p),
     };
     renderResults(box, state.results, state.resultLabel, true, page, ctx);
@@ -871,6 +1197,7 @@
       state.results=data.items||[]; state.resultLabel='浏览结果';
       const ctx = {
         source:'browse', isMovie:true, itemKind:'movie', params:exportParams,
+        pageSize: 30,
         pager: p => doBrowse(p, exportParams),
       };
       renderResults(el.discoverResults, state.results, state.resultLabel, true, page, ctx);
@@ -920,7 +1247,7 @@
       state.results=data.items||[]; state.resultLabel='TOP250'+(page>1 ? ' · 第 '+page+' 页' : '');
       // TOP250 holds 250 entries behind a paged endpoint, so it needs the same
       // pager as search/browse instead of pretending one page is everything.
-      const ctx = { source:'top250', isMovie:true, itemKind:'movie', params:query, pager:p => doTop250(p, query) };
+      const ctx = { source:'top250', isMovie:true, itemKind:'movie', params:query, pageSize:20, pager:p => doTop250(p, query) };
       renderResults(el.discoverResults, state.results, state.resultLabel, true, page, ctx);
     } catch(e) {
       if (seq === state.browseSeq) toast('加载失败：'+e.message,true);
@@ -1012,7 +1339,16 @@
       ops.appendChild(makeBtn('删除', async () => { await post('/api/auth/remove',{user_id:a.user_id}); refreshAuth(); }, 'link-btn danger'));
       div.appendChild(ops); el.accountList.appendChild(div);
     });
-    el.authStatus.textContent = state.authed ? '已登录 '+state.accounts.length+' 个账号' : '未登录。登录后可访问个人库与标记功能。';
+    // Rotation is automatic: every account with a token shares the public
+    // requests, which lowers the per-account request rate. Say so, otherwise a
+    // user has no way to tell the feature is on.
+    let note = state.authed ? '已登录 '+state.accounts.length+' 个账号' : '未登录。登录后可访问个人库与标记功能。';
+    if (state.rotation > 1) {
+      note += ' · 其中 '+state.rotation+' 个账号轮流承担搜索/详情/磁力等接口请求';
+    } else if (state.authed && state.accounts.length === 1) {
+      note += ' · 再登录一个账号即可让公开接口在账号间分流';
+    }
+    el.authStatus.textContent = note;
   }
 
   // ---------- Export ----------
@@ -1064,32 +1400,16 @@
     createTask('list-all', '清单全部影片 · '+cur.title, {id:cur.id, kind:'list', title:cur.title});
   }
 
-  function exportMagnetsReport(cur, preferTxt) {
-    createTask('list-magnets', '清单磁力 · '+cur.title, {id:cur.id, kind:'list', title:cur.title})
-      .then(t => { if (preferTxt && t && t.id) downloadWhenReady(t.id, true); });
-  }
-
-  // The magnet task always builds both files; when the user asked for the plain
-  // TXT we wait for it and hand it over directly instead of another click.
-  function downloadWhenReady(id, wantTxt) {
-    const stop = Date.now() + 3 * 60 * 60 * 1000;
-    const tick = async () => {
-      try {
-        const t = await api('/api/tasks/'+encodeURIComponent(id));
-        if (t.status === 'done') {
-          if (wantTxt && !t.has_txt) { toast('该任务没有可用的 TXT 结果', true); return; }
-          window.location.href = '/api/tasks/'+encodeURIComponent(id)+'/download'+(wantTxt?'?fmt=txt':'');
-          return;
-        }
-        if (t.status === 'error' || t.status === 'canceled') {
-          toast('任务未完成：'+(t.error||t.status), true);
-          return;
-        }
-      } catch (_) { /* keep polling */ }
-      if (Date.now() > stop) return;
-      setTimeout(tick, 3000);
-    };
-    setTimeout(tick, 2000);
+  // One task builds both magnet files (Excel report + plain TXT). It never saves
+  // anything on its own: the task card offers both downloads, so a save dialog
+  // does not appear while the user is doing something else, and the choice of
+  // format stays with them.
+  function exportMagnetsReport(cur) {
+    const prefer = magnetPrefer();
+    // The choice is part of the title so two runs with different editions are
+    // distinguishable in the task list.
+    const title = '清单磁力（' + (PREFER_LABEL[prefer] || prefer) + '）· ' + cur.title;
+    createTask('list-magnets', title, {id:cur.id, kind:'list', title:cur.title, prefer});
   }
 
   // ---------- Tasks page ----------
@@ -1135,8 +1455,18 @@
         (t.error ? '<div class="task-error">'+esc(t.error)+'</div>' : '')+
         '<div class="task-actions"></div>';
       const acts = card.querySelector('.task-actions');
-      if (t.status === 'done') acts.appendChild(makeBtn('下载 Excel', () => { window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download'; }, 'btn primary small'));
-      if (t.status === 'done' && t.has_txt) acts.appendChild(makeBtn('下载 TXT（纯磁力）', () => { window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download?fmt=txt'; }, 'btn ghost small'));
+      // Finished tasks hand their files over here; a magnet task produces both
+      // an Excel report and a plain TXT, and neither is saved automatically.
+      if (t.status === 'done') {
+        acts.appendChild(makeBtn('下载 Excel 报告', () => { window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download'; }, 'btn primary small'));
+        if (t.has_txt) {
+          acts.appendChild(makeBtn('下载 TXT（每行一条磁力）', () => { window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download?fmt=txt'; }, 'btn ghost small'));
+          const hint = document.createElement('div');
+          hint.className = 'task-hint';
+          hint.textContent = '本任务生成两个文件：Excel 含番号、名称、大小等信息；TXT 每行一条磁力，可直接导入网盘离线下载。';
+          card.insertBefore(hint, acts);
+        }
+      }
       if (t.has_detail) acts.appendChild(makeBtn(openTaskDetails.has(t.id) ? '收起详情' : '查看详情', () => toggleTaskDetail(card, t), 'btn ghost small'));
       if (t.status === 'running' || t.status === 'queued') acts.appendChild(makeBtn('取消', async () => { await post('/api/tasks/'+encodeURIComponent(t.id)+'/cancel', {}); loadTasks(); }, 'btn ghost small'));
       if (t.status !== 'running' && t.status !== 'queued') acts.appendChild(makeBtn('删除', () => deleteTask(t.id, t.title), 'btn ghost small'));
@@ -1307,6 +1637,7 @@
 
   // ---------- Boot ----------
   initDelay();
+  initMagnetPrefer();
   state.displayMode = localStorage.getItem('javdb_display_mode') === 'list' ? 'list' : 'wall';
   loadOptions().then(() => {
     const params = new URLSearchParams(location.search);
