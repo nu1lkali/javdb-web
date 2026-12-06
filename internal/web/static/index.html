@@ -60,11 +60,20 @@
     <section id="view-discover" class="view">
       <div class="card">
         <div class="subtabs">
-          <button class="subtab active" data-discover="browse">按标签浏览</button>
+          <button class="subtab active" data-discover="feed">推荐</button>
+          <button class="subtab" data-discover="browse">按标签浏览</button>
           <button class="subtab" data-discover="rankings">排行榜</button>
           <button class="subtab" data-discover="top250">TOP250</button>
         </div>
-        <div id="browseControls" class="filters">
+        <div id="feedControls" class="filters">
+          <label>区域<select id="feedZone">
+            <option value="censored">有码</option><option value="uncensored">无码</option>
+            <option value="western">欧美</option><option value="fc2">FC2</option>
+          </select></label>
+          <button id="feedRefresh" class="btn ghost">换一批</button>
+          <span class="hint">按发行、评分、热度等维度各取一屏海报，点封面看详情，点「查看更多」进入对应的完整列表。结果缓存 10 分钟，避免反复请求上游。</span>
+        </div>
+        <div id="browseControls" class="filters hidden">
           <label>区域<select id="browseZone"></select></label>
           <label>标签<select id="browseTagSelect"><option value="">全部标签</option></select></label>
           <label>标签 ID<input id="browseTag" placeholder="也可手填，逗号分隔"></label>
@@ -73,6 +82,7 @@
           <label>排序<select id="browseSort">
             <option value="hit">热度</option><option value="release">发行</option>
             <option value="score">评分</option><option value="update">更新</option>
+            <option value="want_watch_count">想看最多</option><option value="watched_count">已看最多</option>
           </select></label>
           <button id="browseBtn" class="btn primary">浏览</button>
         </div>

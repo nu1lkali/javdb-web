@@ -14,7 +14,7 @@ body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Micros
 .brand h1 { margin:0; font-size:17px; }
 .brand p { margin:1px 0 0; font-size:11px; color:var(--muted); }
 .main-nav { display:flex; gap:4px; }
-.nav-btn { padding:8px 16px; border:none; background:none; color:var(--muted); cursor:pointer; border-radius:7px; font-size:14px; }
+.nav-btn { padding:8px 16px; border:none; background:none; color:var(--muted); cursor:pointer; border-radius:7px; font-size:14px; white-space:nowrap; flex:none; }
 .nav-btn:hover { background:var(--soft); }
 .nav-btn.active { background:var(--soft); color:var(--primary); font-weight:600; }
 .top-actions { display:flex; align-items:center; gap:12px; }
@@ -299,3 +299,22 @@ th { font-weight:600; letter-spacing:.02em; }
 .modal, .img-viewer { backdrop-filter:blur(2px); -webkit-backdrop-filter:blur(2px); }
 
 @media (max-width:760px) { .topbar { flex-wrap:wrap; } .main-nav { order:3; width:100%; } .container { padding:0 12px; } .task-head { flex-direction:column; align-items:flex-start; } }
+
+/* ---------- Recommendation feed ---------- */
+/* One card per row: title, a one-line note and a "more" jump to the full list.
+   Rows load independently, so a placeholder that matches the final grid keeps
+   the page from jumping while the last sections are still in flight. */
+.feed-section { padding:16px 18px 18px; }
+.feed-head { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:12px; }
+.feed-head h2 { margin:0; font-size:15px; }
+.feed-head p { margin:3px 0 0; font-size:12px; }
+.feed-more { flex:none; }
+.feed-more:disabled { opacity:.45; cursor:default; }
+.feed-body .poster-wall { margin-top:0; }
+.feed-skeleton .skeleton-tile { aspect-ratio:3/4; border:1px solid var(--border); border-radius:10px;
+  background:linear-gradient(100deg,#eef1f5 28%,#f8fafc 46%,#eef1f5 64%); background-size:220% 100%;
+  animation:feed-shimmer 1.5s ease-in-out infinite; }
+@keyframes feed-shimmer { from { background-position:140% 0; } to { background-position:-60% 0; } }
+.feed-error { padding:12px 14px; border-radius:8px; background:#fff5f5; border:1px solid #f5c6c2; color:var(--danger); font-size:12px; line-height:1.6; }
+@media (prefers-reduced-motion: reduce) { .feed-skeleton .skeleton-tile { animation:none; } }
+@media (max-width:760px) { .feed-head { flex-wrap:wrap; align-items:flex-start; } }

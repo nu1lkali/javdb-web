@@ -14,6 +14,7 @@
     // Generation counters: a slow response must never overwrite a newer one.
     searchSeq: 0,
     browseSeq: 0,
+    feedSeq: 0,
     librarySeq: 0,
     drawerSeq: 0,
   };
@@ -26,6 +27,7 @@
    'browseZone','browseTag','browseTagSelect','browseYear','browseMonth','browseSort',
    'rankKind','rankZone','rankZoneWrap','rankPeriod','topYear','topZone',
    'browseControls','rankingsControls','top250Controls','libraryHint',
+   'feedZone','feedRefresh','feedControls',
    'autoRelogin',
    'taskList','refreshTasks','clearDoneTasks','taskDelayMin','taskDelayMax','magnetPrefer',
    'listId','openListBtn','logPanel','logPause','logClear',
@@ -467,10 +469,15 @@
   function renderWall(card, items, isMovie, ctx) {
     const grid = document.createElement('div');
     grid.className = 'poster-wall';
-    items.forEach(item => {
+    items.forEach(item => grid.appendChild(posterTile(item, kindFor(item, ctx))));
+    card.appendChild(grid);
+  }
+
+  // One tile, shared by every poster wall (search, browse, feed), so a cover
+  // looks and behaves the same wherever it shows up.
+  function posterTile(item, kind) {
       const name = text(item.title || item.name || item.name_zht || item.number || item.code || '');
       const number = text(item.number || item.code || '');
-      const kind = kindFor(item, ctx);
       const cover = coverOf(item);
       const count = item.movies_count || item.videos_count;
       const tile = document.createElement('div');
@@ -542,9 +549,7 @@
       tile.addEventListener('keydown', e => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openEntityFromItem(item, kind); }
       });
-      grid.appendChild(tile);
-    });
-    card.appendChild(grid);
+      return tile;
   }
 
   function renderTable(card, items, isMovie, ctx) {
@@ -1109,15 +1114,17 @@
   // rather than leave the previous tab's rows (and export context) in place.
   function activateDiscoverTab(v) {
     document.querySelectorAll('.subtab[data-discover]').forEach(b => b.classList.toggle('active', b.dataset.discover === v));
+    el.feedControls.classList.toggle('hidden', v !== 'feed');
     el.browseControls.classList.toggle('hidden', v !== 'browse');
     el.rankingsControls.classList.toggle('hidden', v !== 'rankings');
     el.top250Controls.classList.toggle('hidden', v !== 'top250');
   }
   function activeDiscoverTab() {
-    return document.querySelector('.subtab[data-discover].active')?.dataset.discover || 'browse';
+    return document.querySelector('.subtab[data-discover].active')?.dataset.discover || 'feed';
   }
   function loadDiscoverTab(v) {
-    if (v === 'rankings') doRankings();
+    if (v === 'feed') loadFeed();
+    else if (v === 'rankings') doRankings();
     else if (v === 'top250') doTop250();
     else { loadTagOptions(); doBrowse(1); }
   }
@@ -1129,6 +1136,130 @@
   $('browseBtn').addEventListener('click', () => doBrowse(1));
   $('rankBtn').addEventListener('click', () => doRankings());
   $('topBtn').addEventListener('click', () => doTop250());
+
+  // ---------- Recommendation feed ----------
+  // One row per upstream view. Every row is a single one-page read with a fixed
+  // sort, so the whole feed costs about as much as opening the browse tab a few
+  // times, and the server keeps each section for ten minutes.
+  const FEED_SECTIONS = [
+    { id:'release', title:'最新发布', note:'刚上架，按发行日期倒序', sort:'release' },
+    { id:'score',   title:'高分推荐', note:'用户评分最高的一批', sort:'score' },
+    { id:'hit',     title:'热门', note:'近期点击最多', sort:'hit' },
+    { id:'watched', title:'大家都在看', note:'被标记为已看最多', sort:'watched_count' },
+    { id:'update',  title:'最近更新', note:'信息或资源最近有补充', sort:'update' },
+    { id:'ranking', title:'本周排行', note:'本周影片排行榜', ranking:true, period:'week' },
+  ];
+  const FEED_LIMIT = 12;
+
+  async function loadFeed(force) {
+    const seq = ++state.feedSeq;
+    const zone = (el.feedZone && el.feedZone.value) || 'censored';
+    const slot = el.discoverResults;
+    slot.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'feed';
+    slot.appendChild(wrap);
+    // Headers and placeholders are built before any request starts, so rows fill
+    // in without the page jumping around as each answer lands.
+    const rows = FEED_SECTIONS.map(sec => {
+      const card = document.createElement('div');
+      card.className = 'card feed-section';
+      const head = document.createElement('div');
+      head.className = 'feed-head';
+      const left = document.createElement('div');
+      const h = document.createElement('h2'); h.textContent = sec.title;
+      const note = document.createElement('p'); note.className = 'muted'; note.textContent = sec.note;
+      left.appendChild(h); left.appendChild(note);
+      // "查看更多" hands the row over to the tab that owns the full list instead
+      // of growing a second pagination inside the feed.
+      const more = document.createElement('button');
+      more.className = 'btn ghost feed-more';
+      more.textContent = '查看更多';
+      more.disabled = true;
+      more.addEventListener('click', () => openFeedMore(sec));
+      head.appendChild(left); head.appendChild(more);
+      const body = document.createElement('div');
+      body.className = 'feed-body';
+      body.appendChild(feedSkeleton());
+      card.appendChild(head); card.appendChild(body);
+      wrap.appendChild(card);
+      return { sec, body, more };
+    });
+
+    // Rows are independent: one slow or failing section must not hold the rest.
+    await Promise.all(rows.map(async row => {
+      const params = new URLSearchParams({ section: row.sec.id, zone, limit: String(FEED_LIMIT) });
+      if (row.sec.period) params.set('period', row.sec.period);
+      if (force) params.set('refresh', 'true');
+      try {
+        const data = await api('/api/discover?' + params);
+        if (seq !== state.feedSeq) return;
+        renderFeedRow(row, data.items || []);
+      } catch (e) {
+        if (seq !== state.feedSeq) return;
+        renderFeedError(row, e.message);
+      }
+    }));
+  }
+
+  function feedSkeleton() {
+    const grid = document.createElement('div');
+    grid.className = 'poster-wall feed-skeleton';
+    for (let i = 0; i < 12; i++) {
+      const box = document.createElement('div');
+      box.className = 'skeleton-tile';
+      grid.appendChild(box);
+    }
+    return grid;
+  }
+
+  function renderFeedRow(row, items) {
+    row.body.innerHTML = '';
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '该区域暂时没有内容，换个区域或稍后再试';
+      row.body.appendChild(empty);
+      return;
+    }
+    const grid = document.createElement('div');
+    grid.className = 'poster-wall';
+    items.forEach(item => grid.appendChild(posterTile(item, 'movie')));
+    row.body.appendChild(grid);
+    row.more.disabled = false;
+  }
+
+  function renderFeedError(row, message) {
+    row.body.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'feed-error';
+    box.textContent = '加载失败：' + message;
+    row.body.appendChild(box);
+  }
+
+  function openFeedMore(sec) {
+    const zone = (el.feedZone && el.feedZone.value) || 'censored';
+    if (sec.ranking) {
+      activateDiscoverTab('rankings');
+      el.rankKind.value = 'movies';
+      el.rankZone.value = zone;
+      el.rankPeriod.value = sec.period || 'week';
+      doRankings();
+      return;
+    }
+    activateDiscoverTab('browse');
+    el.browseZone.value = zone;
+    el.browseSort.value = sec.sort;
+    el.browseTag.value = '';
+    el.browseYear.value = '';
+    el.browseMonth.value = '';
+    tagsLoadedForZone = null;
+    loadTagOptions();
+    doBrowse(1);
+  }
+
+  if (el.feedZone) el.feedZone.addEventListener('change', () => loadFeed());
+  if (el.feedRefresh) el.feedRefresh.addEventListener('click', () => loadFeed(true));
 
   // Tag discovery: the taxonomy endpoint already exists, so the browse form can
   // offer real tag names instead of requiring the user to know raw tag IDs.
@@ -1650,6 +1781,10 @@
       const id = parseListId(listParam);
       if (id) { el.listId.value = id; openEntity('list', id, '清单 ' + id); }
     }
+    // Support shareable view links: ?view=discover opens that section directly,
+    // the same way ?q and ?list open a search or a playlist.
+    const viewParam = (params.get('view') || '').toLowerCase();
+    if (['search','discover','library','rankings','tasks','logs'].indexOf(viewParam) >= 0) switchView(viewParam);
   });
   refreshAuth();
 })();
