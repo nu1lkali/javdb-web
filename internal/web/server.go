@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/FlanChanXwO/javdb-cli/internal/session"
+	"github.com/FlanChanXwO/javdb-cli/internal/session/authstore"
+	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
 	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
 )
 
@@ -53,6 +55,46 @@ type Server struct {
 	// imageClient fetches covers and thumbnails for the browser. It shares the
 	// session's resolved proxy, so images work wherever SDK requests work.
 	imageClient *http.Client
+	// pool rotates public read requests over the stored accounts. One account
+	// crawling thousands of pages looks like a scraper; dividing the load by the
+	// number of accounts keeps each one below its own rate limit.
+	pool *session.Pool
+}
+
+// rebuildPool refreshes the rotation from auth.json. Called at startup and after
+// every account change so a login, switch or removal applies immediately.
+func (s *Server) rebuildPool() {
+	var accounts []auth.Account
+	if _, store, err := authstore.Open(); err == nil && store != nil {
+		accounts = store.Accounts
+	}
+	s.pool = session.NewPool(s.client, accounts)
+}
+
+// coolIfRejected parks the account behind c when upstream rejected its token and
+// reports whether it did, so the caller can switch accounts instead of retrying
+// a dead one.
+func (s *Server) coolIfRejected(c *session.Client, err error) bool {
+	if err == nil || c == nil {
+		return false
+	}
+	var rejected *javdb.AuthRequired
+	if !errors.As(err, &rejected) {
+		return false
+	}
+	s.pool.Cool(c)
+	s.logf("warn", "账号 %d 的令牌被上游拒绝，暂时退出分流", c.AccountUserID())
+	return true
+}
+
+// upstream returns the client for a public read. Personal data (watch list,
+// favourites, marks) still goes through s.client so the UI keeps showing the
+// account the user selected.
+func (s *Server) upstream() *session.Client {
+	if c := s.pool.Next(); c != nil {
+		return c
+	}
+	return s.client
 }
 
 // New builds a Server. The client is created through the CLI session so the web
@@ -65,6 +107,10 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	s := &Server{
 		client: client, options: options, tasks: newTaskManager(), logs: newLogBuffer(500),
 		imageClient: newImageClient(client.Proxy()),
+	}
+	s.rebuildPool()
+	if n := s.pool.Len(); n > 1 {
+		s.logf("info", "账号分流已启用：%d 个账号轮换公开接口请求", n)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
@@ -224,7 +270,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		FilterBy: r.URL.Query().Get("filter_by"),
 		Type:     r.URL.Query().Get("type"),
 	}
-	res, err := s.client.Search(r.Context(), q, opt)
+	res, err := s.upstream().Search(r.Context(), q, opt)
 	if err != nil {
 		s.logf("error", "搜索「%s」失败：%v", q, err)
 		writeAPIError(w, err)
@@ -250,7 +296,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
 		return
 	}
-	detail, err := s.client.MovieDetail(r.Context(), id)
+	detail, err := s.upstream().MovieDetail(r.Context(), id)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -264,7 +310,7 @@ func (s *Server) handleMagnets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
 		return
 	}
-	magnets, err := s.client.MovieMagnets(r.Context(), id)
+	magnets, err := s.upstream().MovieMagnets(r.Context(), id)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -291,7 +337,7 @@ func (s *Server) handleComments(w http.ResponseWriter, r *http.Request) {
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	items, err := s.client.MovieComments(r.Context(), id, page, limit)
+	items, err := s.upstream().MovieComments(r.Context(), id, page, limit)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -305,7 +351,7 @@ func (s *Server) handleAssets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
 		return
 	}
-	items, err := s.client.MovieAssets(r.Context(), id)
+	items, err := s.upstream().MovieAssets(r.Context(), id)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -322,7 +368,7 @@ func (s *Server) handleRelatedLists(w http.ResponseWriter, r *http.Request) {
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	res, err := s.client.RelatedLists(r.Context(), id, page, limit)
+	res, err := s.upstream().RelatedLists(r.Context(), id, page, limit)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -340,7 +386,7 @@ func (s *Server) handleListInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
 		return
 	}
-	info, err := s.client.ListInfo(r.Context(), id)
+	info, err := s.upstream().ListInfo(r.Context(), id)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -364,7 +410,7 @@ func (s *Server) handleListMovies(w http.ResponseWriter, r *http.Request) {
 		Sort:  r.URL.Query().Get("sort"),
 		Order: r.URL.Query().Get("order"),
 	}
-	res, err := s.client.EntityMovies(r.Context(), "list", id, opt)
+	res, err := s.upstream().EntityMovies(r.Context(), "list", id, opt)
 	if err != nil {
 		writeAPIError(w, err)
 		return

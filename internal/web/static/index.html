@@ -129,7 +129,13 @@
         <div class="filters">
           <label>随机间隔下限（秒）<input id="taskDelayMin" type="number" min="4" max="600" step="1" value="4"></label>
           <label>上限（秒）<input id="taskDelayMax" type="number" min="4" max="600" step="1" value="8"></label>
-          <span class="hint">每次请求在上下限之间随机等待。下限最低 4 秒，填更小的值将按 4 秒执行；上限最高 600 秒，超过按 600 秒执行；上限小于下限时按等于下限处理。</span>
+          <label>磁力保留版本<select id="magnetPrefer">
+            <option value="max">主磁力（最大）</option>
+            <option value="cnsub">中文版</option>
+            <option value="ltx">LTX 版</option>
+            <option value="all">全部版本</option>
+          </select></label>
+          <span class="hint">每次请求在上下限之间随机等待。下限最低 4 秒，填更小的值将按 4 秒执行；上限最高 600 秒，超过按 600 秒执行；上限小于下限时按等于下限处理。<br>磁力保留版本：同一部影片同时有中字版或 LTX 版时，导出只保留选中的那一个；该片没有对应版本时自动回退主磁力，并在「保留版本」列标注。</span>
         </div>
         <div id="taskList" class="task-list"><p class="muted">暂无任务</p></div>
       </div>
@@ -186,6 +192,13 @@
       <div id="accountList" class="account-list"></div>
       <button id="checkAuth" class="btn ghost">检查登录状态</button>
     </div>
+  </div>
+
+  <!-- IMAGE VIEWER: shared by list thumbnails, detail covers and preview shots -->
+  <div id="imgViewer" class="img-viewer hidden">
+    <button id="imgViewerClose" class="img-viewer-close" type="button" aria-label="关闭">×</button>
+    <img id="imgViewerImg" alt="">
+    <div id="imgViewerCap" class="img-viewer-cap"></div>
   </div>
 
   <script src="/app.js?v=__ASSET_VER__"></script>

@@ -40,7 +40,8 @@ func (s *Server) handleAuthAccounts(w http.ResponseWriter, r *http.Request) {
 			IsDefault: a.UserID == store.DefaultUserID, HasToken: a.Token != "",
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"accounts": accounts})
+	// rotation tells the UI how many accounts currently share the public reads.
+	writeJSON(w, http.StatusOK, map[string]any{"accounts": accounts, "rotation": s.pool.Len()})
 }
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
@@ -100,8 +101,11 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	if use {
 		s.client.SwitchAccount(account)
 	}
+	// A new account joins the rotation immediately; personal data stays on the
+	// account the user just set as default.
+	s.rebuildPool()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "user_id": userID, "username": name,
+		"ok": true, "user_id": userID, "username": name, "rotation": s.pool.Len(),
 	})
 }
 
@@ -140,7 +144,9 @@ func (s *Server) handleAuthUse(w http.ResponseWriter, r *http.Request) {
 	// Switch the whole auth state, not just the token, so an automatic re-login
 	// later refreshes this account instead of the one captured at startup.
 	s.client.SwitchAccount(acc)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	// The pool's primary client changed, so the rotation is rebuilt around it.
+	s.rebuildPool()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rotation": s.pool.Len()})
 }
 
 func (s *Server) handleAuthRemove(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +180,8 @@ func (s *Server) handleAuthRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.client.SwitchAccount(next)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.rebuildPool()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rotation": s.pool.Len()})
 }
 
 func (s *Server) handleAuthCheck(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +279,7 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("main"); v != "" {
 		opt.Main = strings.Split(v, ",")
 	}
-	res, err := s.client.Browse(r.Context(), opt)
+	res, err := s.upstream().Browse(r.Context(), opt)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -307,12 +314,12 @@ func (s *Server) handleEntity(w http.ResponseWriter, r *http.Request) {
 	}
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	id, err := s.client.ResolveEntity(r.Context(), kind, ref, q.Get("zone"))
+	id, err := s.upstream().ResolveEntity(r.Context(), kind, ref, q.Get("zone"))
 	if err != nil {
 		writeAPIError(w, err)
 		return
 	}
-	detail, err := s.client.EntityDetail(r.Context(), kind, id)
+	detail, err := s.upstream().EntityDetail(r.Context(), kind, id)
 	if err != nil {
 		detail = map[string]any{"id": id}
 	}
@@ -320,7 +327,7 @@ func (s *Server) handleEntity(w http.ResponseWriter, r *http.Request) {
 		Zone: q.Get("zone"), Page: page, Limit: limit,
 		Sort: q.Get("sort"), Order: q.Get("order"),
 	}
-	res, err := s.client.EntityMovies(r.Context(), kind, id, opt)
+	res, err := s.upstream().EntityMovies(r.Context(), kind, id, opt)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -384,7 +391,7 @@ func (s *Server) handleRankings(w http.ResponseWriter, r *http.Request) {
 	}
 	switch kind {
 	case "actors":
-		res, err := s.client.RankingsActors(r.Context(), period)
+		res, err := s.upstream().RankingsActors(r.Context(), period)
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -395,14 +402,14 @@ func (s *Server) handleRankings(w http.ResponseWriter, r *http.Request) {
 		if period == "year" {
 			period = "month"
 		}
-		res, err := s.client.RankingsPlayback(r.Context(), zone, period)
+		res, err := s.upstream().RankingsPlayback(r.Context(), zone, period)
 		if err != nil {
 			writeAPIError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"kind": kind, "items": nonNil(res.Named("movies"))})
 	case "movies":
-		res, err := s.client.RankingsMovies(r.Context(), zone, period)
+		res, err := s.upstream().RankingsMovies(r.Context(), zone, period)
 		if err != nil {
 			writeAPIError(w, err)
 			return
@@ -418,7 +425,7 @@ func (s *Server) handleTop250(w http.ResponseWriter, r *http.Request) {
 	startRank, _ := strconv.Atoi(q.Get("from"))
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	res, err := s.client.Top250(r.Context(), q.Get("zone"), q.Get("year"), startRank, page, limit, q.Get("ignore_watched") == "true")
+	res, err := s.upstream().Top250(r.Context(), q.Get("zone"), q.Get("year"), startRank, page, limit, q.Get("ignore_watched") == "true")
 	if err != nil {
 		writeAPIError(w, err)
 		return

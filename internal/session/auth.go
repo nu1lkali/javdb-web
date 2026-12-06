@@ -54,6 +54,9 @@ type Client struct {
 	*javdb.Client
 	state *authState
 	proxy string
+	// route is the resolved host/proxy identity, reused by sibling clients so a
+	// second account does not trigger another auto host probe.
+	route route
 }
 
 // AccountUserID returns the id of the account the client is currently acting as,
@@ -158,6 +161,29 @@ func (c *Client) SwitchAccount(account auth.Account) {
 	c.state.pending = nil
 	c.state.mu.Unlock()
 	c.SetToken(account.Token)
+}
+
+// ForAccount builds a sibling client that acts as another stored account. It
+// shares the resolved route, logger and token store, but keeps its own token,
+// recovery state and generation counter, so two accounts can refresh
+// independently. Used by Pool to rotate public reads.
+func (c *Client) ForAccount(account auth.Account) (*Client, error) {
+	sib, err := c.sibling(account.Token)
+	if err != nil {
+		return nil, err
+	}
+	if c.state == nil {
+		return sib, nil
+	}
+	c.state.mu.Lock()
+	logger, store, file := c.state.logger, c.state.store, c.state.file
+	auto, newClient := c.state.auto, c.state.newClient
+	c.state.mu.Unlock()
+	sib.state = &authState{
+		logger: logger, account: account, store: store, file: file,
+		auto: auto, newClient: newClient, token: account.Token,
+	}
+	return sib, nil
 }
 
 func (c *Client) requireAccount() error {
