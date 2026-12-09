@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/tools/internal/verificationpolicy"
+	"github.com/nu1lkali/javdb-web/tools/internal/verificationpolicy"
 )
 
 func TestBuiltinPrintfAndSanitize(t *testing.T) {

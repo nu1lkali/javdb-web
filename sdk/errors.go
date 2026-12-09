@@ -1,6 +1,6 @@
 package javdb
 
-import "github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi"
+import "github.com/nu1lkali/javdb-web/internal/javdb/appapi"
 
 // Error aliases for callers.
 type (

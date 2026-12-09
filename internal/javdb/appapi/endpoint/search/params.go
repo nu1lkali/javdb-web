@@ -3,7 +3,7 @@ package search
 import (
 	"strconv"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 // Zones 保留 endpoint 内部对共享 zone map 的便捷引用。

@@ -3,7 +3,7 @@ package javdb
 import (
 	"context"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
 )
 
 // SearchOptions is re-exported for SDK callers.

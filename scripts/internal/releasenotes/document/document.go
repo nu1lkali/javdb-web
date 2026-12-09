@@ -12,14 +12,14 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/model"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/model"
 )
 
 var (
 	releaseHeadingPattern  = regexp.MustCompile(`(?m)^# v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\s+[—-]\s+.+$`)
 	sectionPattern         = regexp.MustCompile(`(?m)^##\s+(.+?)\s*$`)
-	sourcePattern          = regexp.MustCompile(`https://github\.com/FlanChanXwO/javdb-cli/(?:pull/[0-9]+|commit/[0-9a-fA-F]{7,64})`)
-	linkPattern            = regexp.MustCompile(`\[[^\]]+\]\((https://github\.com/FlanChanXwO/javdb-cli/(?:compare/[^)\s]+|commits/[^)\s]+))\)`)
+	sourcePattern          = regexp.MustCompile(`https://github\.com/nu1lkali/javdb-web/(?:pull/[0-9]+|commit/[0-9a-fA-F]{7,64})`)
+	linkPattern            = regexp.MustCompile(`\[[^\]]+\]\((https://github\.com/nu1lkali/javdb-web/(?:compare/[^)\s]+|commits/[^)\s]+))\)`)
 	semanticVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$`)
 	internalNotesPattern   = regexp.MustCompile(`(?s)<!-- internal:.*?-->`)
 )
@@ -60,9 +60,9 @@ func IsSemanticVersion(version string) bool { return semanticVersionPattern.Matc
 // ChangelogCompareLink 返回版本说明底部的比较链接。
 func ChangelogCompareLink(version, previous string) string {
 	if previous == "" {
-		return "https://github.com/FlanChanXwO/javdb-cli/commits/v" + version
+		return "https://github.com/nu1lkali/javdb-web/commits/v" + version
 	}
-	return "https://github.com/FlanChanXwO/javdb-cli/compare/" + previous + "...v" + version
+	return "https://github.com/nu1lkali/javdb-web/compare/" + previous + "...v" + version
 }
 
 // ChangelogCompareLabel 返回版本说明底部的比较链接文字。

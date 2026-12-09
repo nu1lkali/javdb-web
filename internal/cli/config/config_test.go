@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/record"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/record"
 )
 
 // isolateHome 把 HOME 指向临时目录，避免配置命令测试污染真实本机状态。

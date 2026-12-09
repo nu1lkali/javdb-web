@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/sdk"
 )
 
 // 公开 SDK 契约测试（external test package）。

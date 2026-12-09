@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/proxyutil"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi"
+	"github.com/nu1lkali/javdb-web/internal/common/proxyutil"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
 )
 
 // Host constants.

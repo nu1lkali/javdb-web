@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/tags"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
+	"github.com/nu1lkali/javdb-web/internal/storage/tags"
 )
 
 // deprecated Client.API() 是冻结的兼容入口：返回 appapi 根 facade 且原方法集必须可编译、可调用。

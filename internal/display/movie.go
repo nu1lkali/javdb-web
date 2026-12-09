@@ -7,7 +7,7 @@ package display
 import (
 	"strconv"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
+	"github.com/nu1lkali/javdb-web/internal/common/scalar"
 )
 
 // MovieRow 是影片列表单行的结构化投影。

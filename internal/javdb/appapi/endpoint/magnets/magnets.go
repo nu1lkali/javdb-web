@@ -1,6 +1,6 @@
 package magnets
 
-import "github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
+import "github.com/nu1lkali/javdb-web/internal/common/scalar"
 
 // FilterMagnets applies client-side cnsub/hd/min_size filters.
 func FilterMagnets(magnets []map[string]any, cnsub, hd bool, minSize int) []map[string]any {

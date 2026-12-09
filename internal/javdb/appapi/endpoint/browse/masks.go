@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 // MainFlags 和 EntityLetters 是 model 中共享映射的 endpoint 引用。

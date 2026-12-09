@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
 )
 
 // isolateHome points the platform home lookups at a fresh temp directory so the

@@ -14,10 +14,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/record"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/record"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // assets list 契约：资产获取 → --type 过滤 → selector → probe → 输出。

@@ -3,8 +3,8 @@ package javdb
 import (
 	"context"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/tags"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
+	"github.com/nu1lkali/javdb-web/internal/storage/tags"
 )
 
 // BrowseOptions re-export.

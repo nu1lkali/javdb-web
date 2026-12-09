@@ -3,8 +3,8 @@ package session
 import (
 	"context"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/tags"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/storage/tags"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 func call[T any](c *Client, ctx context.Context, required bool, fn func() (T, error)) (value T, err error) {

@@ -4,7 +4,7 @@ version: 0.8.5
 displayName: JavDB CLI
 summary: Safely operate JavDB through the javdb-cli binary for discovery, authenticated lists, and explicit state changes.
 license: MIT
-homepage: https://github.com/FlanChanXwO/javdb-cli
+homepage: https://github.com/nu1lkali/javdb-web
 tags: [javdb, cli, agent]
 name: javdb-cli
 description: Operate the installed javdb CLI to search the JavDB App API, inspect movie and entity references, read lists, and perform explicitly authorized account, configuration, mark, or preview-asset actions. Use only for an explicit JavDB or javdb-cli task, a javdb command, or a clear JavDB reference with an operation request. Do not trigger for generic search, adult-content discovery, or downloading. Verify syntax with javdb COMMAND --help.

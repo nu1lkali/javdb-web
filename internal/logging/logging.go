@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
 )
 
 // New creates an invocation-local logger. It never changes slog's process default.

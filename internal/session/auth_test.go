@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	"github.com/FlanChanXwO/javdb-cli/internal/session/authstore"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
-	"github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/session/authstore"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
+	"github.com/nu1lkali/javdb-web/sdk"
 )
 
 func isolateHomeForAuth(t *testing.T) string {

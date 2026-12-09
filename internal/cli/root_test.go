@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/buildinfo"
+	"github.com/nu1lkali/javdb-web/internal/buildinfo"
 )
 
 // isolateHome 把 HOME 指向临时目录，避免配置创建测试污染真实本机状态。
@@ -561,7 +561,7 @@ func TestRootVersionReleaseTwoLines(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code=%d stderr=%q", code, errb.String())
 	}
-	want := "javdb version 0.7.0 (2026-08-12)\nhttps://github.com/FlanChanXwO/javdb-cli/releases/tag/v0.7.0\n"
+	want := "javdb version 0.7.0 (2026-08-12)\nhttps://github.com/nu1lkali/javdb-web/releases/tag/v0.7.0\n"
 	if out.String() != want {
 		t.Fatalf("release --version output:\n--- want ---\n%q\n--- got ---\n%q", want, out.String())
 	}

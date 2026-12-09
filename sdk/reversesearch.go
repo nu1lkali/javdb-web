@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/image"
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/provider"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/image"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/provider"
 )
 
 // ReverseSearchSource 描述一个反搜 source。Name 为空或 "builtin" 时使用内置

@@ -16,8 +16,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/github"
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/model"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/github"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/model"
 )
 
 // Config 是 audit 收集流程的配置。

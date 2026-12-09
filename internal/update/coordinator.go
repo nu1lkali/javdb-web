@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/update/model"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/release"
+	"github.com/nu1lkali/javdb-web/internal/update/model"
+	"github.com/nu1lkali/javdb-web/internal/update/release"
 )
 
 // CoordinatorOptions provides external dependencies for a testable update flow.

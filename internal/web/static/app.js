@@ -10,6 +10,8 @@
     resultLabel: '',
     authed: false,
     accounts: [],
+    rotation: 0,
+    accountSummary: {},
     displayMode: 'wall',
     // Generation counters: a slow response must never overwrite a newer one.
     searchSeq: 0,
@@ -22,15 +24,18 @@
   const el = {};
   ['q','type','zone','sort','filter','limit','page','health','authBtn','authModal',
    'authStatus','loginForm','loginUser','loginPass','loginUse','accountList','checkAuth',
+   'accountBanner','checkAllAuth','accountSummary',
    'drawer','drawerTitle','drawerBody','backBtn','drawerWide','overlay',
    'searchResults','discoverResults','libraryResults',
    'browseZone','browseTag','browseTagSelect','browseYear','browseMonth','browseSort',
    'rankKind','rankZone','rankZoneWrap','rankPeriod','topYear','topZone',
    'browseControls','rankingsControls','top250Controls','libraryHint',
-   'feedZone','feedRefresh','feedControls',
+   'feedZone','feedRefresh','feedControls','feedLucky',
    'autoRelogin',
-   'taskList','refreshTasks','clearDoneTasks','taskDelayMin','taskDelayMax','magnetPrefer',
-   'listId','openListBtn','logPanel','logPause','logClear',
+   'taskList','refreshTasks','clearDoneTasks','taskDelayMin','taskDelayMax','paceLive',
+   'crawlDim','crawlParams','crawlHint','crawlIncremental','crawlPagesCap',
+   'crawlMagnetsBtn','crawlMoviesBtn','crawlResetBtn','crawlScopeInfo',
+   'listId','openListBtn','logPanel','logPause','logClear','logLevel','logSearch','logCopy','logCount',
    'imgViewer','imgViewerImg','imgViewerCap','imgViewerClose'
   ].forEach(id => el[id] = $(id));
   let taskPollTimer = null;
@@ -66,34 +71,47 @@
     if (!isFinite(hi) || hi < lo) hi = lo;
     el.taskDelayMin.value = lo;
     el.taskDelayMax.value = hi;
+    // The server keeps one live window shared by batch tasks. Pushing every edit
+    // means a running crawl picks the new gap up on its next request instead of
+    // finishing at the old speed.
+    const push = () => {
+      const [a, b] = delayRangeSec();
+      post('/api/pace', { min_ms: a * 1000, max_ms: b * 1000 }).catch(() => {});
+      paintPace(a, b);
+    };
     const commit = () => {
       const [a, b] = delayRangeSec();
       el.taskDelayMin.value = a;
       el.taskDelayMax.value = b;
       localStorage.setItem(DELAY_KEY, JSON.stringify([a, b]));
+      push();
     };
     el.taskDelayMin.addEventListener('change', commit);
     el.taskDelayMax.addEventListener('change', commit);
+    paintPace(lo, hi);
+    // Adopt the server value on load: another tab may have changed it, and the
+    // running task is what the user is actually watching.
+    api('/api/pace').then(d => {
+      const a = Math.round((d.min_ms || 0) / 1000);
+      const b = Math.round((d.max_ms || 0) / 1000);
+      if (a >= DELAY_MIN_SEC && b >= a) {
+        el.taskDelayMin.value = a;
+        el.taskDelayMax.value = b;
+        localStorage.setItem(DELAY_KEY, JSON.stringify([a, b]));
+        paintPace(a, b);
+      }
+    }).catch(() => {});
+  }
+  function paintPace(lo, hi) {
+    if (!el.paceLive) return;
+    el.paceLive.textContent = '当前生效：' + (lo === hi ? lo + ' 秒' : lo + '–' + hi + ' 秒随机') + '，运行中的任务下一轮即按此执行';
   }
 
-  // Which magnet edition an export keeps. Persisted like the delay window, so a
-  // user who always wants the Chinese version does not re-pick it every run.
+  // Which magnet edition a TXT download carries. Stored like the delay window so
+  // the same choice is offered again next time, but it never affects a crawl:
+  // every edition is collected and the pick happens at download.
   const PREFER_KEY = 'javdb_magnet_prefer';
   const PREFER_VALUES = ['max', 'cnsub', 'ltx', 'all'];
-  const PREFER_LABEL = { max:'主磁力', cnsub:'中文版', ltx:'LTX版', all:'全部版本' };
-  function magnetPrefer() {
-    const v = el.magnetPrefer ? el.magnetPrefer.value : '';
-    return PREFER_VALUES.indexOf(v) >= 0 ? v : 'max';
-  }
-  function initMagnetPrefer() {
-    if (!el.magnetPrefer) return;
-    let saved = localStorage.getItem(PREFER_KEY) || 'max';
-    if (PREFER_VALUES.indexOf(saved) < 0) saved = 'max';
-    el.magnetPrefer.value = saved;
-    el.magnetPrefer.addEventListener('change', () => {
-      localStorage.setItem(PREFER_KEY, magnetPrefer());
-    });
-  }
 
   function text(v) {
     if (v === null || v === undefined) return '';
@@ -208,13 +226,105 @@
       state.authed = !!health.authenticated;
       state.accounts = accounts.accounts || [];
       state.rotation = Number(accounts.rotation) || 0;
+      state.accountSummary = accounts.summary || {};
       el.health.className = 'health ' + (state.authed ? 'ok' : 'ok');
       el.health.innerHTML = '<span class="dot"></span>' + (state.authed ? '本地服务 · 已登录' : '本地服务 · 未登录');
       el.authBtn.textContent = state.authed ? '账号 (' + state.accounts.length + ')' : '登录';
+      renderAccountBanner();
       renderAccounts();
     } catch (e) {
       el.health.className = 'health error';
       el.health.innerHTML = '<span class="dot"></span>本地服务不可用';
+    }
+  }
+
+  // The banner is the point of the account rework: an invalid token has to be
+  // visible on the page the user is actually on, not buried in a dialog they
+  // have no reason to open.
+  const BANNER_DISMISS_KEY = 'javdb_account_banner_dismissed';
+  function renderAccountBanner() {
+    if (!el.accountBanner) return;
+    const sum = state.accountSummary || {};
+    const invalid = Number(sum.invalid) || 0;
+    const untested = Number(sum.untested) || 0;
+    const valid = (Number(sum.valid) || 0) + (Number(sum.relogged) || 0);
+    let tone = '', text = '', action = '';
+    if (!state.accounts.length) {
+      tone = 'info';
+      text = '还没有保存账号。搜索、浏览与发现可匿名使用；登录后才能访问个人库、标记与个人数据采集。';
+      action = 'login';
+    } else if (invalid > 0) {
+      tone = 'bad';
+      text = '有 ' + invalid + ' 个账号令牌无效，已退出请求分流；当前可用 ' + valid + ' 个。无效账号：' + badAccountNames() + '。';
+      action = 'check';
+    } else if (untested > 0 && state.rotation < state.accounts.length) {
+      tone = 'warn';
+      text = '有 ' + untested + ' 个账号尚未检测有效性，可能拖慢分流。建议批量检测一次。';
+      action = 'check';
+    } else {
+      el.accountBanner.className = 'account-banner hidden';
+      el.accountBanner.innerHTML = '';
+      return;
+    }
+    if (sessionStorage.getItem(BANNER_DISMISS_KEY) === tone) {
+      el.accountBanner.className = 'account-banner hidden';
+      return;
+    }
+    el.accountBanner.className = 'account-banner ' + tone;
+    el.accountBanner.innerHTML = '<span class="account-banner-text">' + esc(text) + '</span>';
+    const act = document.createElement('button');
+    act.className = 'btn small ' + (tone === 'bad' ? 'primary' : 'ghost');
+    act.textContent = action === 'login' ? '去登录' : '立即检测';
+    act.addEventListener('click', () => {
+      if (action === 'login') { $('authModal').classList.remove('hidden'); refreshAuth(); syncAutoRelogin(); return; }
+      runBatchCheck();
+    });
+    const close = document.createElement('button');
+    close.className = 'icon-btn account-banner-close';
+    close.setAttribute('aria-label', '关闭提示');
+    close.textContent = '×';
+    close.addEventListener('click', () => {
+      sessionStorage.setItem(BANNER_DISMISS_KEY, tone);
+      el.accountBanner.className = 'account-banner hidden';
+    });
+    el.accountBanner.appendChild(act);
+    el.accountBanner.appendChild(close);
+  }
+
+  function badAccountNames() {
+    return state.accounts.filter(a => a.state === 'invalid')
+      .map(a => a.username || ('#' + a.user_id)).join('、') || '未知';
+  }
+
+  // runBatchCheck verifies every saved account. Accounts are checked one at a
+  // time on the server at a slow pace, so a large list takes a while and the
+  // button has to say so instead of looking frozen.
+  async function runBatchCheck() {
+    if (!state.accounts.length) { toast('还没有保存账号', true); return; }
+    const btns = [el.checkAllAuth, $('checkAuth')].filter(Boolean);
+    btns.forEach(b => { b.disabled = true; });
+    if (el.accountSummary) el.accountSummary.textContent = '正在逐个检测，每个账号间隔约 1.2 秒…';
+    try {
+      const data = await post('/api/auth/check-all', {});
+      const s = data.summary || {};
+      const valid = (s.valid || 0) + (s.relogged || 0);
+      const bad = s.invalid || 0;
+      toast('检测完成：可用 ' + valid + ' 个' + (s.relogged ? '（其中 ' + s.relogged + ' 个已自动刷新令牌）' : '') + (bad ? '，无效 ' + bad + ' 个' : ''), bad > 0);
+      await refreshAuth();
+    } catch (e) {
+      toast('检测失败：' + e.message, true);
+    } finally {
+      btns.forEach(b => { b.disabled = false; });
+    }
+  }
+
+  function accountStateMeta(a) {
+    switch (a.state) {
+      case 'valid': return { cls: 'ok', text: '有效' };
+      case 'relogged': return { cls: 'ok', text: '已刷新令牌' };
+      case 'invalid': return { cls: 'bad', text: '无效' };
+      case 'checking': return { cls: 'warn', text: '检测中' };
+      default: return { cls: 'idle', text: '未检测' };
     }
   }
 
@@ -224,12 +334,17 @@
   });
   function switchView(view) {
     state.view = view;
-    // 排行榜复用「发现」页的控件与结果容器，避免维护两套重复的 DOM。
-    const section = view === 'rankings' ? 'discover' : view;
+    // 目录与排行榜都复用「发现」页的控件和结果容器：目录其实就是按标签浏览，
+    // 没必要为它维护一套独立的空 DOM。
+    const section = (view === 'rankings' || view === 'catalog') ? 'discover' : view;
     if (view === 'rankings') activateDiscoverTab('rankings');
+    if (view === 'catalog') activateDiscoverTab('browse');
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === view));
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + section));
-    if (view === 'discover') loadDiscoverTab(activeDiscoverTab());
+    // 从「目录」切回「发现」时，发现页停留在浏览子页会让人以为没反应；
+    // 显式回到推荐 feed，保证顶部导航切换总是看得见变化。
+    if (view === 'discover') { activateDiscoverTab('feed'); loadDiscoverTab('feed'); }
+    if (view === 'catalog') { loadTagOptions(); doBrowse(1); }
     if (view === 'rankings') ensureRankings();
     if (view === 'library') loadLibrary(document.querySelector('.subtab[data-library].active')?.dataset.library || 'watched');
     if (view === 'tasks') { loadTasks(); startTaskPolling(); }
@@ -241,6 +356,29 @@
   // ---------- Search ----------
   $('searchBtn').addEventListener('click', () => doSearch(1));
   el.q.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(1); });
+
+  // Three search modes share one result slot. Switching a mode only swaps the
+  // visible controls; each mode keeps its own query so coming back does not
+  // throw away what was typed.
+  const SEARCH_MODES = ['movie', 'advanced', 'magnet'];
+  function setSearchMode(mode) {
+    if (SEARCH_MODES.indexOf(mode) < 0) mode = 'movie';
+    document.querySelectorAll('.subtab[data-searchmode]').forEach(b =>
+      b.classList.toggle('active', b.dataset.searchmode === mode));
+    const panels = {
+      movie: $('searchMovieControls'),
+      advanced: $('searchAdvancedControls'),
+      magnet: $('searchMagnetControls'),
+    };
+    Object.keys(panels).forEach(k => { if (panels[k]) panels[k].classList.toggle('hidden', k !== mode); });
+  }
+  document.querySelectorAll('.subtab[data-searchmode]').forEach(btn => {
+    btn.addEventListener('click', () => setSearchMode(btn.dataset.searchmode));
+  });
+  $('advBtn').addEventListener('click', () => doAdvancedSearch(1));
+  $('magBtn').addEventListener('click', () => doMagnetSearch(1));
+  $('magQ').addEventListener('keydown', e => { if (e.key === 'Enter') doMagnetSearch(1); });
+  $('advQ').addEventListener('keydown', e => { if (e.key === 'Enter') doAdvancedSearch(1); });
 
   // ---------- Direct list access ----------
   // Accepts a bare list ID or a pasted JavDB list URL, so a known playlist can
@@ -304,6 +442,145 @@
   function kindFromSearchKey(key) {
     return ({movies:'movie', lists:'list', actors:'actor', series:'series',
       makers:'maker', directors:'director', codes:'code'})[key] || 'movie';
+  }
+
+  // Advanced search sends only the fields the user actually filled. The server
+  // drops empty values before forwarding upstream, so leaving a box blank never
+  // narrows the result with an empty filter.
+  async function doAdvancedSearch(page, fixedParams) {
+    let params;
+    if (fixedParams) {
+      params = new URLSearchParams(fixedParams);
+      params.set('page', String(page));
+    } else {
+      params = new URLSearchParams({ page: String(page) });
+      const set = (ui, apiKey) => {
+        const node = $(ui);
+        if (node && String(node.value).trim() !== '') params.set(apiKey, String(node.value).trim());
+      };
+      set('advType', 'type'); set('advQ', 'q'); set('advQm', 'qm'); set('advSort', 'sort_by');
+      set('advReleasedStart', 'released_start'); set('advReleasedEnd', 'released_end');
+      set('advScoreMin', 'score_min'); set('advScoreMax', 'score_max');
+      set('advActorIds', 'actor_ids'); set('advMakerId', 'maker_id');
+      set('advSeriesId', 'series_id'); set('advDirectorId', 'director_id');
+      set('advPublisherId', 'publisher_id'); set('advTagIds', 'tag_ids');
+      set('advLimit', 'limit');
+      [['advCanPlay','can_play'],['advDownloadable','downloadable'],['advCnsub','has_cnsub'],
+       ['advSingle','is_single'],['advPreviewImages','has_preview_images'],
+       ['advPreviewVideo','has_preview_video']].forEach(([ui, apiKey]) => {
+        const node = $(ui);
+        if (node && node.checked) params.set(apiKey, '1');
+      });
+    }
+    const seq = ++state.searchSeq;
+    const exportParams = Object.fromEntries(params);
+    delete exportParams.page;
+    try {
+      const data = await api('/api/search/advanced?' + params);
+      if (seq !== state.searchSeq) return;
+      state.results = data.items || [];
+      state.resultLabel = '高级搜索' + (params.get('q') ? '：' + params.get('q') : '');
+      const ctx = {
+        source: 'search', isMovie: true, itemKind: 'movie',
+        params: exportParams,
+        pageSize: Number(exportParams.limit) || 24,
+        pager: p => doAdvancedSearch(p, exportParams),
+      };
+      renderResults(el.searchResults, state.results, state.resultLabel, true, page, ctx);
+    } catch (e) {
+      if (seq === state.searchSeq) toast('高级搜索失败：' + e.message, true);
+    }
+  }
+
+  // Magnet search returns hash-based entries rather than movies, so it uses a
+  // dedicated renderer with a copyable magnet:?xt=urn:btih: link per row.
+  async function doMagnetSearch(page, fixedParams) {
+    let params;
+    if (fixedParams) {
+      params = new URLSearchParams(fixedParams);
+      params.set('page', String(page));
+    } else {
+      const q = $('magQ').value.trim();
+      if (!q) { toast('请输入磁链关键词'); $('magQ').focus(); return; }
+      params = new URLSearchParams({
+        q, page: String(page), limit: String(parseInt($('magLimit').value, 10) || 24),
+        sort_by: $('magSort').value || 'relevance',
+      });
+    }
+    const seq = ++state.searchSeq;
+    const exportParams = Object.fromEntries(params);
+    delete exportParams.page;
+    try {
+      const data = await api('/api/search/magnet?' + params);
+      if (seq !== state.searchSeq) return;
+      renderMagnetSearchResults(el.searchResults, data.items || [], params.get('q') || '', page, p => doMagnetSearch(p, exportParams));
+    } catch (e) {
+      if (seq === state.searchSeq) toast('磁链搜索失败：' + e.message, true);
+    }
+  }
+
+  function renderMagnetSearchResults(slot, items, query, page, pager) {
+    slot.innerHTML = '';
+    const card = document.createElement('div');
+    card.className = 'card result-card';
+    const head = document.createElement('div');
+    head.className = 'result-head';
+    const headText = document.createElement('div');
+    const title = document.createElement('h2');
+    title.textContent = '磁链搜索：' + query;
+    const meta = document.createElement('p');
+    meta.className = 'muted';
+    meta.textContent = '共 ' + items.length + ' 条' + (page ? ' · 第 ' + page + ' 页' : '');
+    headText.appendChild(title); headText.appendChild(meta);
+    head.appendChild(headText);
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.appendChild(makeBtn('复制本页磁力', () => {
+      const links = items.map(m => magnetUriOf(m)).filter(Boolean);
+      if (!links.length) { toast('本页没有可复制的磁力', true); return; }
+      navigator.clipboard.writeText(links.join('\n')).then(() => toast('已复制 ' + links.length + ' 条磁力'));
+    }));
+    head.appendChild(actions);
+    card.appendChild(head);
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '没有匹配的磁链，换个关键词试试';
+      card.appendChild(empty); slot.appendChild(card); return;
+    }
+    const list = document.createElement('div');
+    list.className = 'magnet-list';
+    items.forEach(m => {
+      const uri = magnetUriOf(m);
+      const size = Number(m.size || 0);
+      const sizeText = size ? (size >= 1024 ? (size / 1024).toFixed(1) + ' GB' : size + ' MB') : '';
+      const when = text(m.created_at || '').replace('T', ' ').slice(0, 16);
+      const metaBits = [sizeText, Number(m.files_count || 0) ? m.files_count + ' 个文件' : '', when].filter(Boolean).join(' · ');
+      const div = document.createElement('div');
+      div.className = 'magnet';
+      const name = document.createElement('div');
+      name.className = 'm-name';
+      name.textContent = text(m.title || m.name || ('磁力 ' + text(m.id)));
+      const metaLine = document.createElement('div');
+      metaLine.className = 'm-meta';
+      metaLine.textContent = metaBits;
+      const code = document.createElement('code');
+      code.textContent = uri || ('无可用 hash：' + text(m.hash));
+      const ops = document.createElement('div');
+      ops.className = 'm-ops';
+      if (uri) ops.appendChild(makeBtn('复制磁力', () => navigator.clipboard.writeText(uri).then(() => toast('已复制')), 'link-btn'));
+      div.appendChild(name); div.appendChild(metaLine); div.appendChild(code); div.appendChild(ops);
+      list.appendChild(div);
+    });
+    card.appendChild(list);
+    appendPager(card, { source: 'search', pager }, page, items.length);
+    slot.appendChild(card);
+  }
+
+  function magnetUriOf(m) {
+    const hash = text(m.hash || '').trim();
+    if (!/^[A-Fa-f0-9]{40}$/.test(hash)) return '';
+    return 'magnet:?xt=urn:btih:' + hash;
   }
 
   // ---------- Generic result renderer (all views share it) ----------
@@ -1036,9 +1313,9 @@
               '<div class="actions" id="listExportBar"></div></div><div id="vListMovies">加载中…</div>';
       el.drawerBody.innerHTML = html;
       $('listExportBar').appendChild(makeBtn('影片清单 Excel', () => exportListAll(cur)));
-      // The label names the edition the run will keep, so the choice made on the
-      // task page is visible right where the export is triggered.
-      $('listExportBar').appendChild(makeBtn('磁力清单 Excel + TXT（'+(PREFER_LABEL[magnetPrefer()]||'主磁力')+'）', () => exportMagnetsReport(cur)));
+      // No edition in the label: the crawl keeps every edition and the choice is
+      // made when the TXT is downloaded from the task card.
+      $('listExportBar').appendChild(makeBtn('磁力清单 Excel + TXT', () => exportMagnetsReport(cur)));
       await loadListPage(cur, 1);
     } catch (e) {
       if (drawerActive(seq, cur)) el.drawerBody.innerHTML = '<p class="status">加载失败：'+esc(e.message)+'</p>';
@@ -1142,14 +1419,43 @@
   // sort, so the whole feed costs about as much as opening the browse tab a few
   // times, and the server keeps each section for ten minutes.
   const FEED_SECTIONS = [
-    { id:'release', title:'最新发布', note:'刚上架，按发行日期倒序', sort:'release' },
-    { id:'score',   title:'高分推荐', note:'用户评分最高的一批', sort:'score' },
-    { id:'hit',     title:'热门', note:'近期点击最多', sort:'hit' },
-    { id:'watched', title:'大家都在看', note:'被标记为已看最多', sort:'watched_count' },
-    { id:'update',  title:'最近更新', note:'信息或资源最近有补充', sort:'update' },
-    { id:'ranking', title:'本周排行', note:'本周影片排行榜', ranking:true, period:'week' },
+    { id:'latest',   title:'最近更新',  note:'按更新时间取全站最新上架', kind:'latest' },
+    { id:'release',  title:'最新发布',  note:'按发行日期倒序', sort:'release' },
+    { id:'score',    title:'高分推荐',  note:'用户评分最高的一批', sort:'score' },
+    { id:'hit',      title:'热门',      note:'近期点击最多', sort:'hit' },
+    { id:'watched',  title:'大家都在看', note:'被标记为已看最多', sort:'watched_count' },
+    { id:'update',   title:'信息补全',  note:'资料或资源最近有补充', sort:'update' },
+    { id:'ranking',  title:'本周排行',  note:'本周影片排行榜', ranking:true, period:'week' },
+    { id:'reviews',  title:'热门短评',  note:'本周点赞较多的短评', kind:'reviews' },
   ];
   const FEED_LIMIT = 12;
+  // The latest endpoint takes a numeric zone; the rest of the UI speaks names.
+  const LATEST_ZONE_TYPE = { censored:'0', uncensored:'1', western:'2', fc2:'3' };
+
+  // feedURL picks the endpoint for one row, so adding a feed kind never means
+  // branching inside the request loop.
+  function feedURL(sec, zone, force) {
+    const params = new URLSearchParams({ limit: String(FEED_LIMIT) });
+    let path = '/api/discover';
+    if (sec.kind === 'latest') {
+      path = '/api/latest';
+      params.set('type', LATEST_ZONE_TYPE[zone] || 'all');
+      params.set('filter_by', 'all');
+      params.set('sort_by', 'update');
+      params.set('page', '1');
+    } else if (sec.kind === 'reviews') {
+      path = '/api/reviews/hot';
+      params.set('period', 'week');
+      params.set('page', '1');
+      params.set('limit', '8');
+    } else {
+      params.set('section', sec.id);
+      params.set('zone', zone);
+      if (sec.period) params.set('period', sec.period);
+      if (force) params.set('refresh', 'true');
+    }
+    return path + '?' + params;
+  }
 
   async function loadFeed(force) {
     const seq = ++state.feedSeq;
@@ -1177,7 +1483,9 @@
       more.textContent = '查看更多';
       more.disabled = true;
       more.addEventListener('click', () => openFeedMore(sec));
-      head.appendChild(left); head.appendChild(more);
+      head.appendChild(left);
+      // Reviews have no list tab of their own, so the jump button would lie.
+      if (sec.kind !== 'reviews') head.appendChild(more);
       const body = document.createElement('div');
       body.className = 'feed-body';
       body.appendChild(feedSkeleton());
@@ -1188,13 +1496,11 @@
 
     // Rows are independent: one slow or failing section must not hold the rest.
     await Promise.all(rows.map(async row => {
-      const params = new URLSearchParams({ section: row.sec.id, zone, limit: String(FEED_LIMIT) });
-      if (row.sec.period) params.set('period', row.sec.period);
-      if (force) params.set('refresh', 'true');
       try {
-        const data = await api('/api/discover?' + params);
+        const data = await api(feedURL(row.sec, zone, force));
         if (seq !== state.feedSeq) return;
-        renderFeedRow(row, data.items || []);
+        if (row.sec.kind === 'reviews') renderReviewRow(row, data.items || []);
+        else renderFeedRow(row, data.items || []);
       } catch (e) {
         if (seq !== state.feedSeq) return;
         renderFeedError(row, e.message);
@@ -1229,6 +1535,100 @@
     row.more.disabled = false;
   }
 
+  // Reviews are text, not posters: one row of compact cards, each linking to the
+  // movie it belongs to. Kept separate from the poster renderer so a review
+  // without artwork still reads well.
+  function renderReviewRow(row, items) {
+    row.body.innerHTML = '';
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '暂时没有短评';
+      row.body.appendChild(empty);
+      return;
+    }
+    const list = document.createElement('div');
+    list.className = 'review-list';
+    items.forEach(rv => {
+      const movie = rv.movie || {};
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'review-card';
+      const thumb = document.createElement('img');
+      thumb.className = 'review-thumb';
+      thumb.loading = 'lazy';
+      thumb.alt = '';
+      thumb.src = movie.thumb_url || movie.cover_url || '';
+      const body = document.createElement('div');
+      body.className = 'review-body';
+      const head = document.createElement('div');
+      head.className = 'review-head';
+      head.textContent = (movie.number ? movie.number + ' · ' : '') + (movie.title || '');
+      const text = document.createElement('p');
+      text.className = 'review-text';
+      text.textContent = rv.content || '';
+      const meta = document.createElement('div');
+      meta.className = 'review-meta';
+      meta.textContent = '赞 ' + (rv.likes_count || 0) + (rv.created_at ? ' · ' + String(rv.created_at).slice(0, 10) : '');
+      body.appendChild(head); body.appendChild(text); body.appendChild(meta);
+      card.appendChild(thumb); card.appendChild(body);
+      if (movie.id) {
+        card.addEventListener('click', () => openEntity('movie', movie.id, movie.number || movie.title || '影片'));
+      } else {
+        card.disabled = true;
+      }
+      list.appendChild(card);
+    });
+    row.body.appendChild(list);
+  }
+
+  // "手气不错" is a single random batch from upstream; it replaces the feed with
+  // its own column so the result is not mixed into a fixed section.
+  async function loadLucky() {
+    const seq = ++state.feedSeq;
+    const slot = el.discoverResults;
+    slot.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'card feed-section';
+    const head = document.createElement('div');
+    head.className = 'feed-head';
+    const left = document.createElement('div');
+    const h = document.createElement('h2'); h.textContent = '手气不错';
+    const note = document.createElement('p'); note.className = 'muted'; note.textContent = '随机抽取的一批影片，再点一次换下一批';
+    left.appendChild(h); left.appendChild(note);
+    const again = document.createElement('button');
+    again.className = 'btn ghost feed-more';
+    again.textContent = '再来一批';
+    again.addEventListener('click', () => loadLucky());
+    head.appendChild(left); head.appendChild(again);
+    const body = document.createElement('div');
+    body.className = 'feed-body';
+    body.appendChild(feedSkeleton());
+    wrap.appendChild(head); wrap.appendChild(body);
+    slot.appendChild(wrap);
+    try {
+      const data = await api('/api/lucky');
+      if (seq !== state.feedSeq) return;
+      const items = data.items || [];
+      body.innerHTML = '';
+      if (!items.length) {
+        body.innerHTML = '<div class="empty">这次没有抽到内容，再试一次</div>';
+        return;
+      }
+      const grid = document.createElement('div');
+      grid.className = 'poster-wall';
+      items.forEach(item => grid.appendChild(posterTile(item, 'movie')));
+      body.appendChild(grid);
+    } catch (e) {
+      if (seq !== state.feedSeq) return;
+      body.innerHTML = '';
+      const box = document.createElement('div');
+      box.className = 'feed-error';
+      box.textContent = '加载失败：' + e.message;
+      body.appendChild(box);
+    }
+  }
+
   function renderFeedError(row, message) {
     row.body.innerHTML = '';
     const box = document.createElement('div');
@@ -1239,12 +1639,25 @@
 
   function openFeedMore(sec) {
     const zone = (el.feedZone && el.feedZone.value) || 'censored';
+    if (sec.kind === 'reviews') return;
     if (sec.ranking) {
       activateDiscoverTab('rankings');
       el.rankKind.value = 'movies';
       el.rankZone.value = zone;
       el.rankPeriod.value = sec.period || 'week';
       doRankings();
+      return;
+    }
+    if (sec.kind === 'latest') {
+      activateDiscoverTab('browse');
+      el.browseZone.value = zone;
+      el.browseSort.value = 'update';
+      el.browseTag.value = '';
+      el.browseYear.value = '';
+      el.browseMonth.value = '';
+      tagsLoadedForZone = null;
+      loadTagOptions();
+      doBrowse(1);
       return;
     }
     activateDiscoverTab('browse');
@@ -1260,6 +1673,7 @@
 
   if (el.feedZone) el.feedZone.addEventListener('change', () => loadFeed());
   if (el.feedRefresh) el.feedRefresh.addEventListener('click', () => loadFeed(true));
+  if (el.feedLucky) el.feedLucky.addEventListener('click', () => loadLucky());
 
   // Tag discovery: the taxonomy endpoint already exists, so the browse form can
   // offer real tag names instead of requiring the user to know raw tag IDs.
@@ -1452,6 +1866,7 @@
     try { const d = await api('/api/auth/check'); toast(d.ok?'登录状态有效':('登录状态无效：'+(d.error||'')), !d.ok); }
     catch(e) { toast('检查失败：'+e.message,true); }
   });
+  if (el.checkAllAuth) el.checkAllAuth.addEventListener('click', runBatchCheck);
   el.loginForm.addEventListener('submit', async e => {
     e.preventDefault();
     try {
@@ -1461,25 +1876,62 @@
     } catch(err) { toast('登录失败：'+err.message,true); }
   });
   function renderAccounts() {
+    if (!el.accountList) return;
     el.accountList.innerHTML = '';
     state.accounts.forEach(a => {
-      const div = document.createElement('div'); div.className='account-item';
-      div.innerHTML = '<span>'+(a.is_default?'★ ':'')+esc(a.username||a.user_id)+(a.has_token?'':' (无令牌)')+'</span>';
+      const meta = accountStateMeta(a);
+      const div = document.createElement('div'); div.className = 'account-item';
+      const name = document.createElement('span');
+      name.className = 'account-name';
+      name.textContent = (a.is_default ? '★ ' : '') + esc(a.username || a.user_id);
+      const badge = document.createElement('span');
+      badge.className = 'account-badge ' + meta.cls;
+      badge.textContent = meta.text;
+      if (a.error) badge.title = a.error;
+      if (a.checked_at) badge.title = (badge.title ? badge.title + '\n' : '') + '检测时间：' + a.checked_at.replace('T', ' ').slice(0, 19);
       const ops = document.createElement('span');
-      if (!a.is_default) ops.appendChild(makeBtn('设为默认', async () => { await post('/api/auth/use',{user_id:a.user_id}); refreshAuth(); }, 'link-btn'));
-      ops.appendChild(makeBtn('删除', async () => { await post('/api/auth/remove',{user_id:a.user_id}); refreshAuth(); }, 'link-btn danger'));
-      div.appendChild(ops); el.accountList.appendChild(div);
+      ops.className = 'account-ops';
+      ops.appendChild(makeBtn('检测', async () => {
+        badge.className = 'account-badge warn'; badge.textContent = '检测中';
+        try {
+          const h = await post('/api/auth/check', { user_id: a.user_id });
+          toast(h.state === 'invalid' ? ('账号无效：' + (h.error || '')) : (h.state === 'relogged' ? '令牌已自动刷新' : '账号有效'), h.state === 'invalid');
+          await refreshAuth();
+        } catch (e) { toast('检测失败：' + e.message, true); }
+      }, 'link-btn'));
+      if (!a.is_default) ops.appendChild(makeBtn('设为默认', async () => { await post('/api/auth/use', { user_id: a.user_id }); refreshAuth(); }, 'link-btn'));
+      ops.appendChild(makeBtn('删除', async () => { await post('/api/auth/remove', { user_id: a.user_id }); refreshAuth(); }, 'link-btn danger'));
+      const top = document.createElement('div');
+      top.className = 'account-top';
+      top.appendChild(name); top.appendChild(badge);
+      div.appendChild(top); div.appendChild(ops);
+      if (a.error) {
+        const err = document.createElement('div');
+        err.className = 'account-error';
+        err.textContent = a.error;
+        div.appendChild(err);
+      }
+      el.accountList.appendChild(div);
     });
     // Rotation is automatic: every account with a token shares the public
     // requests, which lowers the per-account request rate. Say so, otherwise a
     // user has no way to tell the feature is on.
-    let note = state.authed ? '已登录 '+state.accounts.length+' 个账号' : '未登录。登录后可访问个人库与标记功能。';
+    let note = state.authed ? '已登录 ' + state.accounts.length + ' 个账号' : '未登录。登录后可访问个人库与标记功能。';
     if (state.rotation > 1) {
-      note += ' · 其中 '+state.rotation+' 个账号轮流承担搜索/详情/磁力等接口请求';
+      note += ' · 其中 ' + state.rotation + ' 个账号轮流承担搜索/详情/磁力等接口请求';
     } else if (state.authed && state.accounts.length === 1) {
       note += ' · 再登录一个账号即可让公开接口在账号间分流';
     }
     el.authStatus.textContent = note;
+    if (el.accountSummary) {
+      const s = state.accountSummary || {};
+      const parts = [];
+      if (s.valid) parts.push('有效 ' + s.valid);
+      if (s.relogged) parts.push('已刷新 ' + s.relogged);
+      if (s.invalid) parts.push('无效 ' + s.invalid);
+      if (s.untested) parts.push('未检测 ' + s.untested);
+      el.accountSummary.textContent = parts.length ? parts.join(' · ') : '';
+    }
   }
 
   // ---------- Export ----------
@@ -1528,20 +1980,184 @@
   }
 
   function exportListAll(cur) {
-    createTask('list-all', '清单全部影片 · '+cur.title, {id:cur.id, kind:'list', title:cur.title});
+    createTask('crawl-movies', '清单全部影片 · ' + cur.title, {
+      dimension: 'list', id: cur.id, title: cur.title, incremental: 'false',
+    });
   }
 
-  // One task builds both magnet files (Excel report + plain TXT). It never saves
-  // anything on its own: the task card offers both downloads, so a save dialog
-  // does not appear while the user is doing something else, and the choice of
-  // format stays with them.
+  // One task builds the workbook; the plain TXT is generated on download so the
+  // edition can be picked there. Nothing is saved automatically: the task card
+  // offers both downloads, so a save dialog does not appear while the user is
+  // doing something else.
   function exportMagnetsReport(cur) {
-    const prefer = magnetPrefer();
-    // The choice is part of the title so two runs with different editions are
-    // distinguishable in the task list.
-    const title = '清单磁力（' + (PREFER_LABEL[prefer] || prefer) + '）· ' + cur.title;
-    createTask('list-magnets', title, {id:cur.id, kind:'list', title:cur.title, prefer});
+    createTask('crawl-magnets', '清单磁力 · ' + cur.title, {
+      dimension: 'list', id: cur.id, title: cur.title,
+      incremental: 'false',
+    });
   }
+
+  // ---------- Crawl form ----------
+  // The form is built from the server's dimension registry: each dimension
+  // declares its own params, so adding a data entry point needs no front-end
+  // change beyond the registry entry itself.
+  let crawlDims = [];
+  const CRAWL_DIM_KEY = 'javdb_crawl_dimension';
+  const CRAWL_PARAM_PREFIX = 'javdb_crawl_params_';
+
+  async function loadCrawlDims() {
+    if (!el.crawlDim) return;
+    try {
+      const data = await api('/api/crawl/dimensions');
+      crawlDims = data.dimensions || [];
+    } catch (e) {
+      el.crawlHint.textContent = '采集维度加载失败：' + e.message;
+      return;
+    }
+    const saved = localStorage.getItem(CRAWL_DIM_KEY) || 'list';
+    el.crawlDim.innerHTML = '';
+    crawlDims.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.id;
+      opt.textContent = d.name;
+      if (d.note) opt.title = d.note;
+      el.crawlDim.appendChild(opt);
+    });
+    el.crawlDim.value = crawlDims.some(d => d.id === saved) ? saved : (crawlDims[0] && crawlDims[0].id) || 'list';
+    renderCrawlParams();
+    refreshCrawlScopeInfo();
+  }
+
+  function currentCrawlDim() {
+    const id = el.crawlDim ? el.crawlDim.value : '';
+    return crawlDims.find(d => d.id === id) || crawlDims[0] || null;
+  }
+
+  function crawlParamStore(id) {
+    try { return JSON.parse(localStorage.getItem(CRAWL_PARAM_PREFIX + id) || '{}') || {}; }
+    catch (_) { return {}; }
+  }
+
+  function renderCrawlParams() {
+    const dim = currentCrawlDim();
+    if (!el.crawlParams) return;
+    el.crawlParams.innerHTML = '';
+    if (!dim) return;
+    const saved = crawlParamStore(dim.id);
+    (dim.params || []).forEach(p => {
+      const label = document.createElement('label');
+      label.textContent = p.label + (p.required ? ' *' : '');
+      let input;
+      if (p.options && p.options.length) {
+        input = document.createElement('select');
+        p.options.forEach(o => {
+          const opt = document.createElement('option');
+          opt.value = o.value;
+          opt.textContent = o.label;
+          input.appendChild(opt);
+        });
+        const prefer = saved[p.key] !== undefined ? saved[p.key] : p.options[0].value;
+        if (p.options.some(o => o.value === prefer)) input.value = prefer;
+        input.addEventListener('change', saveCrawlParams);
+      } else {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.placeholder = p.placeholder || '';
+        input.value = saved[p.key] || '';
+        input.addEventListener('input', saveCrawlParams);
+      }
+      input.id = 'crawl_p_' + p.key;
+      input.dataset.paramKey = p.key;
+      label.appendChild(input);
+      el.crawlParams.appendChild(label);
+    });
+    const inc = localStorage.getItem('javdb_crawl_incremental');
+    if (el.crawlIncremental && inc !== null) el.crawlIncremental.checked = inc !== 'false';
+    el.crawlHint.textContent = (dim.note || '') + (dim.single ? ' · 该维度一次返回全部结果，不分页' : '') + (dim.personal ? ' · 使用当前登录账号的数据' : '');
+    refreshCrawlScopeInfo();
+  }
+
+  function saveCrawlParams() {
+    const dim = currentCrawlDim();
+    if (!dim) return;
+    const out = {};
+    (dim.params || []).forEach(p => {
+      const input = $('crawl_p_' + p.key);
+      if (input) out[p.key] = input.value;
+    });
+    localStorage.setItem(CRAWL_PARAM_PREFIX + dim.id, JSON.stringify(out));
+    localStorage.setItem(CRAWL_DIM_KEY, dim.id);
+    refreshCrawlScopeInfo();
+  }
+
+  function crawlFormParams() {
+    const dim = currentCrawlDim();
+    if (!dim) return null;
+    const p = { dimension: dim.id };
+    (dim.params || []).forEach(param => {
+      const input = $('crawl_p_' + param.key);
+      if (input) p[param.key] = String(input.value || '').trim();
+    });
+    // The visible target name makes the task list readable; the server ignores
+    // it for collection and scope purposes.
+    const target = p.id || p.q || '';
+    p.title = target || dim.name;
+    p.incremental = el.crawlIncremental && !el.crawlIncremental.checked ? 'false' : 'true';
+    const cap = parseInt(el.crawlPagesCap && el.crawlPagesCap.value, 10);
+    if (isFinite(cap) && cap > 0) p.max_pages = String(cap);
+    return p;
+  }
+
+  function missingCrawlParam(dim, p) {
+    const miss = (dim.params || []).find(x => x.required && !String(p[x.key] || '').trim());
+    return miss ? miss.label : '';
+  }
+
+  async function startCrawl(kind) {
+    const dim = currentCrawlDim();
+    const p = crawlFormParams();
+    if (!dim || !p) { toast('采集维度尚未加载', true); return; }
+    const miss = missingCrawlParam(dim, p);
+    if (miss) { toast('请填写' + miss, true); return; }
+    if (dim.personal && !state.authed) { toast('该维度需要先登录账号', true); return; }
+    // No edition is sent: the run stores every magnet edition it finds, and the
+    // version is chosen when the TXT is downloaded.
+    const title = (kind === 'crawl-magnets' ? '采集磁力 · ' : '采集影片 · ') + dim.name + ' · ' + (p.title || '');
+    await createTask(kind, title, p);
+  }
+
+  async function refreshCrawlScopeInfo() {
+    if (!el.crawlScopeInfo) return;
+    const dim = currentCrawlDim();
+    if (!dim) return;
+    try {
+      const data = await api('/api/crawl/state');
+      const scopes = (data.scopes || []).filter(s => s.dimension === dim.id);
+      const items = scopes.reduce((n, s) => n + (s.items || 0), 0);
+      const runs = scopes.reduce((n, s) => n + (s.runs || 0), 0);
+      el.crawlScopeInfo.textContent = scopes.length
+        ? ('该维度已记录 ' + items + ' 条增量数据（' + scopes.length + ' 个范围，累计 ' + runs + ' 次运行）；勾选「仅采集新增」时会跳过这些条目')
+        : '该维度还没有增量记录，第一次采集会完整收集';
+    } catch (_) { el.crawlScopeInfo.textContent = ''; }
+  }
+
+  async function resetCrawlScope() {
+    const dim = currentCrawlDim();
+    if (!dim) return;
+    if (!window.confirm('清空「' + dim.name + '」的全部增量记录？下次采集会重新收集已采集过的条目。')) return;
+    try {
+      const r = await post('/api/crawl/reset', { dimension: dim.id });
+      toast('已清空 ' + (r.cleared || 0) + ' 个范围的增量记录');
+      refreshCrawlScopeInfo();
+    } catch (e) { toast('清空失败：' + e.message, true); }
+  }
+
+  if (el.crawlDim) el.crawlDim.addEventListener('change', () => { saveCrawlParams(); renderCrawlParams(); });
+  if (el.crawlIncremental) el.crawlIncremental.addEventListener('change', () => {
+    localStorage.setItem('javdb_crawl_incremental', el.crawlIncremental.checked ? 'true' : 'false');
+  });
+  if (el.crawlMagnetsBtn) el.crawlMagnetsBtn.addEventListener('click', () => startCrawl('crawl-magnets'));
+  if (el.crawlMoviesBtn) el.crawlMoviesBtn.addEventListener('click', () => startCrawl('crawl-movies'));
+  if (el.crawlResetBtn) el.crawlResetBtn.addEventListener('click', resetCrawlScope);
 
   // ---------- Tasks page ----------
   async function loadTasks() {
@@ -1578,11 +2194,12 @@
       else if (t.status === 'error') progressInner = '<div class="task-progress error"><div class="task-progress-fill" style="width:100%"></div></div>';
       else progressInner = '<div class="task-progress"><div class="task-progress-fill" style="width:'+pct+'%"></div></div>';
       const countText = t.total ? (' · '+t.current+'/'+t.total) : '';
+      const queueText = (t.status === 'queued' && t.queue_pos) ? (' · 排队第 '+t.queue_pos+' 位') : '';
       card.innerHTML =
         '<div class="task-head"><div class="task-title">'+esc(t.title)+' <span class="task-status status-'+esc(t.status)+'">'+statusText+'</span></div>'+
         '<span class="task-time">'+esc((t.created_at||'').replace('T',' ').slice(0,19))+'</span></div>'+
         progressInner+
-        '<div class="task-msg">'+esc(t.message||'')+countText+'</div>'+
+        '<div class="task-msg">'+esc(t.message||'')+countText+queueText+'</div>'+
         (t.error ? '<div class="task-error">'+esc(t.error)+'</div>' : '')+
         '<div class="task-actions"></div>';
       const acts = card.querySelector('.task-actions');
@@ -1591,15 +2208,40 @@
       if (t.status === 'done') {
         acts.appendChild(makeBtn('下载 Excel 报告', () => { window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download'; }, 'btn primary small'));
         if (t.has_txt) {
-          acts.appendChild(makeBtn('下载 TXT（每行一条磁力）', () => { window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download?fmt=txt'; }, 'btn ghost small'));
+          // The edition is chosen here, not when the task was created: the task
+          // stored every edition it found, so switching does not re-crawl.
+          const pick = document.createElement('span');
+          pick.className = 'task-txt-pick';
+          const sel = document.createElement('select');
+          sel.className = 'task-prefer';
+          [['max','主磁力'],['cnsub','中字'],['ltx','LTX'],['all','全部版本']].forEach(([v,l]) => {
+            const o = document.createElement('option'); o.value = v; o.textContent = l; sel.appendChild(o);
+          });
+          const savedPrefer = localStorage.getItem(PREFER_KEY);
+          sel.value = PREFER_VALUES.indexOf(savedPrefer) >= 0 ? savedPrefer : 'max';
+          sel.addEventListener('change', () => localStorage.setItem(PREFER_KEY, sel.value));
+          const go = () => {
+            localStorage.setItem(PREFER_KEY, sel.value);
+            window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download?fmt=txt&prefer='+encodeURIComponent(sel.value);
+          };
+          pick.appendChild(sel);
+          pick.appendChild(makeBtn('下载 TXT', go, 'btn ghost small'));
+          acts.appendChild(pick);
           const hint = document.createElement('div');
           hint.className = 'task-hint';
-          hint.textContent = '本任务生成两个文件：Excel 含番号、名称、大小等信息；TXT 每行一条磁力，可直接导入网盘离线下载。';
+          hint.textContent = 'TXT 每行一条链接，按选择的版本导出；有 ED2K 资源的影片会一并带上。换版本直接重新下载即可，不用重跑任务。';
           card.insertBefore(hint, acts);
         }
       }
       if (t.has_detail) acts.appendChild(makeBtn(openTaskDetails.has(t.id) ? '收起详情' : '查看详情', () => toggleTaskDetail(card, t), 'btn ghost small'));
       if (t.status === 'running' || t.status === 'queued') acts.appendChild(makeBtn('取消', async () => { await post('/api/tasks/'+encodeURIComponent(t.id)+'/cancel', {}); loadTasks(); }, 'btn ghost small'));
+      if (t.status === 'error' || t.status === 'canceled') acts.appendChild(makeBtn('重试', async () => {
+        try {
+          await post('/api/tasks/'+encodeURIComponent(t.id)+'/retry', {});
+          toast('已重新排队：'+t.title);
+          loadTasks();
+        } catch (e) { toast('重试失败：'+e.message, true); }
+      }, 'btn ghost small'));
       if (t.status !== 'running' && t.status !== 'queued') acts.appendChild(makeBtn('删除', () => deleteTask(t.id, t.title), 'btn ghost small'));
       el.taskList.appendChild(card);
       if (openTaskDetails.has(t.id)) showTaskDetail(card, t, false, scrollState.get(t.id));
@@ -1719,18 +2361,57 @@
   // older history out of the 800-line window.
   let logLastSeq = 0;
   const LOG_MAX_LINES = 800;
+  // Kept separately from the DOM so level/keyword filters can re-render history
+  // without asking the server again.
+  const logEntries = [];
 
-  function appendLogLine(e) {
+  function logMatches(e) {
+    const level = el.logLevel ? el.logLevel.value : '';
+    if (level && e.level !== level) return false;
+    const q = el.logSearch ? el.logSearch.value.trim().toLowerCase() : '';
+    if (q && String(e.msg || '').toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }
+
+  function renderLogs() {
     if (!el.logPanel) return;
-    const empty = el.logPanel.querySelector('.log-empty');
-    if (empty) empty.remove();
+    el.logPanel.innerHTML = '';
+    const shown = logEntries.filter(logMatches);
+    if (!shown.length) {
+      const empty = document.createElement('div');
+      empty.className = 'log-empty';
+      empty.textContent = logEntries.length ? '没有符合过滤条件的日志' : '暂无日志';
+      el.logPanel.appendChild(empty);
+    } else {
+      shown.forEach(e => el.logPanel.appendChild(logLineNode(e)));
+    }
+    if (el.logCount) {
+      el.logCount.textContent = '显示 ' + shown.length + ' / 共 ' + logEntries.length + ' 条';
+    }
+    if (logAutoScroll) el.logPanel.scrollTop = el.logPanel.scrollHeight;
+  }
+
+  function logLineNode(e) {
     const line = document.createElement('div');
     line.className = 'log-line' + (e.level === 'error' ? ' is-error' : '');
-    line.innerHTML = '<span class="log-ts">'+esc(e.time)+'</span>'+
-      '<span class="log-lv '+esc(e.level||'info')+'">'+esc(e.level||'info')+'</span>'+
-      '<span class="log-msg">'+esc(e.msg)+'</span>';
-    el.logPanel.appendChild(line);
-    while (el.logPanel.childElementCount > LOG_MAX_LINES) el.logPanel.removeChild(el.logPanel.firstElementChild);
+    line.innerHTML = '<span class="log-ts">' + esc(e.time) + '</span>' +
+      '<span class="log-lv ' + esc(e.level || 'info') + '">' + esc(e.level || 'info') + '</span>' +
+      '<span class="log-msg">' + esc(e.msg) + '</span>';
+    return line;
+  }
+
+  function pushLogEntry(e) {
+    logEntries.push(e);
+    while (logEntries.length > LOG_MAX_LINES) logEntries.shift();
+    if (!el.logPanel || !logMatches(e)) return;
+    const empty = el.logPanel.querySelector('.log-empty');
+    if (empty) empty.remove();
+    if (logEntries.length > LOG_MAX_LINES + 1) renderLogs();
+    else {
+      el.logPanel.appendChild(logLineNode(e));
+      while (el.logPanel.childElementCount > LOG_MAX_LINES) el.logPanel.removeChild(el.logPanel.firstElementChild);
+    }
+    if (el.logCount) el.logCount.textContent = '显示 ' + logEntries.filter(logMatches).length + ' / 共 ' + logEntries.length + ' 条';
     if (logAutoScroll) el.logPanel.scrollTop = el.logPanel.scrollHeight;
   }
 
@@ -1744,7 +2425,7 @@
       // second connection created by leaving and re-entering the Logs page.
       if (entry.seq && entry.seq <= logLastSeq) return;
       if (entry.seq) logLastSeq = entry.seq;
-      appendLogLine(entry);
+      pushLogEntry(entry);
     };
     // EventSource reconnects on its own; the backlog replay is deduplicated above.
   }
@@ -1752,14 +2433,47 @@
     if (logSource) { logSource.close(); logSource = null; }
   }
 
-  if (el.logClear) el.logClear.addEventListener('click', () => {
-    el.logPanel.innerHTML = '<div class="log-empty">暂无日志</div>';
+  if (el.logClear) el.logClear.addEventListener('click', async () => {
+    try {
+      // Clear the server ring as well: only hiding lines locally meant a reload
+      // brought the whole history back.
+      await post('/api/logs/clear', {});
+      logEntries.length = 0;
+      logLastSeq = 0;
+      renderLogs();
+      toast('日志已清空');
+    } catch (e) { toast('清空失败：' + e.message, true); }
   });
   if (el.logPause) el.logPause.addEventListener('click', () => {
     logAutoScroll = !logAutoScroll;
     el.logPause.textContent = logAutoScroll ? '暂停滚动' : '继续滚动';
     if (logAutoScroll) el.logPanel.scrollTop = el.logPanel.scrollHeight;
   });
+  if (el.logCopy) el.logCopy.addEventListener('click', async () => {
+    const text = logEntries.filter(logMatches).map(e => e.time + ' [' + (e.level || 'info') + '] ' + e.msg).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('已复制 ' + logEntries.filter(logMatches).length + ' 行日志');
+    } catch (_) {
+      // Clipboard permission can be denied; fall back to a selection the user
+      // can copy by hand instead of failing silently.
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      toast('已复制日志');
+    }
+  });
+  if (el.logLevel) el.logLevel.addEventListener('change', renderLogs);
+  if (el.logSearch) {
+    let logSearchTimer = null;
+    el.logSearch.addEventListener('input', () => {
+      clearTimeout(logSearchTimer);
+      logSearchTimer = setTimeout(renderLogs, 150);
+    });
+  }
   // Scrolling up pauses auto-follow so reading history is not yanked away.
   if (el.logPanel) el.logPanel.addEventListener('scroll', () => {
     const nearBottom = el.logPanel.scrollHeight - el.logPanel.scrollTop - el.logPanel.clientHeight < 40;
@@ -1768,7 +2482,7 @@
 
   // ---------- Boot ----------
   initDelay();
-  initMagnetPrefer();
+  loadCrawlDims();
   state.displayMode = localStorage.getItem('javdb_display_mode') === 'list' ? 'list' : 'wall';
   loadOptions().then(() => {
     const params = new URLSearchParams(location.search);
@@ -1784,7 +2498,7 @@
     // Support shareable view links: ?view=discover opens that section directly,
     // the same way ?q and ?list open a search or a playlist.
     const viewParam = (params.get('view') || '').toLowerCase();
-    if (['search','discover','library','rankings','tasks','logs'].indexOf(viewParam) >= 0) switchView(viewParam);
+    if (['search','catalog','discover','library','rankings','tasks','logs'].indexOf(viewParam) >= 0) switchView(viewParam);
   });
   refreshAuth();
 })();

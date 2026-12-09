@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
 )
 
 func TestDecodeImagePayloadUnwrapsXORResponse(t *testing.T) {

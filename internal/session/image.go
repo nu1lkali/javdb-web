@@ -3,7 +3,7 @@ package session
 import (
 	"context"
 
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // SearchByImage uses the public SDK linker with authenticated lookups, so a rejected

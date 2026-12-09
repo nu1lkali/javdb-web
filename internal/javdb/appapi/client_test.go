@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/tags"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/storage/tags"
 )
 
 // 根 Client 契约测试：真实组合层通过未导出别名嵌入 capability，method promotion 提供全部方法。

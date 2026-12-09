@@ -11,13 +11,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/logging"
-	"github.com/FlanChanXwO/javdb-cli/internal/record"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/logging"
+	"github.com/nu1lkali/javdb-web/internal/record"
+	"github.com/nu1lkali/javdb-web/internal/session"
 )
 
 // configKey 描述一个可 set/unset/get 的配置键及其值的 Go 类型。

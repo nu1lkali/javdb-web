@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // assets download 契约：

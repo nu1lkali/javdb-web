@@ -3,7 +3,7 @@ package display
 import (
 	"fmt"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
+	"github.com/nu1lkali/javdb-web/internal/common/scalar"
 )
 
 // NamedRow 是命名实体列表单行的结构化投影。

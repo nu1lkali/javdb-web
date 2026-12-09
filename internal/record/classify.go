@@ -9,8 +9,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/image"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/image"
 )
 
 // Classification 是 stdin 内容的输入类别。

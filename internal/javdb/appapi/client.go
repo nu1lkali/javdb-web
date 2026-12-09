@@ -8,19 +8,21 @@ package appapi
 import (
 	"context"
 
-	transport "github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/auth"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/browse"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/entity"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/lists"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/magnets"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/movie"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/rankings"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/route"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/search"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/user"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/media"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
+	transport "github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/auth"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/browse"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/catalog"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/entity"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/feed"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/lists"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/magnets"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/movie"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/rankings"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/route"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/search"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/user"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/media"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 const (
@@ -44,6 +46,7 @@ type (
 	EntityMoviesOptions = model.EntityMoviesOptions
 	LoginResponse       = model.LoginResponse
 	SearchResult        = model.SearchResult
+	LatestOptions       = feed.LatestOptions
 	Error               = model.Error
 	AuthRequired        = model.AuthRequired
 )
@@ -56,6 +59,9 @@ type (
 )
 
 // 这些变量保留原根包入口，并与 model/endpoint 使用同一底层 map。
+// ActorsOptions 是演员列表读取参数，转发自 catalog capability。
+type ActorsOptions = catalog.ActorsOptions
+
 var (
 	Zones           = model.Zones
 	MainFlags       = browse.MainFlags
@@ -69,7 +75,9 @@ type (
 	transportClient = *transport.Client
 	authClient      = *auth.AuthEndpoint
 	browseClient    = *browse.BrowseEndpoint
+	catalogClient   = *catalog.CatalogEndpoint
 	entityClient    = *entity.EntityEndpoint
+	feedClient      = *feed.FeedEndpoint
 	listsClient     = *lists.ListsEndpoint
 	movieClient     = *movie.MovieEndpoint
 	rankingsClient  = *rankings.RankingsEndpoint
@@ -84,7 +92,9 @@ type Client struct {
 	transportClient
 	authClient
 	browseClient
+	catalogClient
 	entityClient
+	feedClient
 	listsClient
 	movieClient
 	rankingsClient
@@ -110,11 +120,15 @@ func New(opts Options) (*Client, error) {
 	u := user.NewUser(t, m)
 	md := media.NewMedia(t.FetchMedia)
 	rt := route.NewRoute()
+	f := feed.NewFeed(t)
+	cat := catalog.NewCatalog(t)
 	return &Client{
 		transportClient: t,
 		authClient:      a,
 		browseClient:    b,
+		catalogClient:   cat,
 		entityClient:    e,
+		feedClient:      f,
 		listsClient:     l,
 		movieClient:     m,
 		rankingsClient:  r,

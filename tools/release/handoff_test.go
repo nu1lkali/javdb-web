@@ -46,7 +46,7 @@ func TestReleaseHandoffBindsIdentityAndChecksums(t *testing.T) {
 
 	output := filepath.Join(t.TempDir(), "release", "release-handoff.json")
 	handoff, err := writeReleaseHandoff(releaseHandoffInput{
-		Repository:   "FlanChanXwO/javdb-cli",
+		Repository:   "nu1lkali/javdb-web",
 		RunID:        4242,
 		RunAttempt:   1,
 		Workflow:     "Release",
@@ -64,7 +64,7 @@ func TestReleaseHandoffBindsIdentityAndChecksums(t *testing.T) {
 
 	// §15：handoff 必须承载 repository / release_run_id / tag / commit_sha /
 	// artifact names / checksums，且校验和必须与磁盘字节一致。
-	if handoff.Repository != "FlanChanXwO/javdb-cli" {
+	if handoff.Repository != "nu1lkali/javdb-web" {
 		t.Fatalf("repository = %q", handoff.Repository)
 	}
 	if handoff.ReleaseRunID != 4242 {
@@ -117,7 +117,7 @@ func TestVerifyHandoffArtifactsRejectsTamperedBytes(t *testing.T) {
 	appendPlatformArtifacts(t, containers, version, "javdb-cli-linux-amd64.tar")
 
 	handoff, err := writeReleaseHandoff(releaseHandoffInput{
-		Repository:   "FlanChanXwO/javdb-cli",
+		Repository:   "nu1lkali/javdb-web",
 		RunID:        7,
 		Workflow:     "Release",
 		Tag:          "v" + version,
@@ -152,7 +152,7 @@ func TestVerifyHandoffArtifactsRejectsIncompleteSet(t *testing.T) {
 	appendPlatformArtifacts(t, containers, version, "javdb-cli-linux-amd64.tar")
 
 	handoff, err := writeReleaseHandoff(releaseHandoffInput{
-		Repository:   "FlanChanXwO/javdb-cli",
+		Repository:   "nu1lkali/javdb-web",
 		RunID:        9,
 		Workflow:     "Release",
 		Tag:          "v" + version,
@@ -196,7 +196,7 @@ func TestVerifyHandoffArtifactsRejectsIncompleteSet(t *testing.T) {
 // 要么被迫下载它根本不需要的产物（§15/§19）。
 func TestVerifyHandoffIdentityOnly(t *testing.T) {
 	handoff := releaseHandoff{
-		Repository:   "FlanChanXwO/javdb-cli",
+		Repository:   "nu1lkali/javdb-web",
 		ReleaseRunID: 12,
 		Workflow:     "Release",
 		Tag:          "v1.2.3",
@@ -204,22 +204,22 @@ func TestVerifyHandoffIdentityOnly(t *testing.T) {
 		RunHeadSHA:   strings.Repeat("d", 40),
 		Version:      "1.2.3",
 	}
-	if err := verifyHandoffIdentityOnly(handoff, 12, "FlanChanXwO/javdb-cli", "v1.2.3", strings.Repeat("d", 40)); err != nil {
+	if err := verifyHandoffIdentityOnly(handoff, 12, "nu1lkali/javdb-web", "v1.2.3", strings.Repeat("d", 40)); err != nil {
 		t.Fatalf("identity-only verify: %v", err)
 	}
 	// 身份或 run 绑定不符必须失败，这样才能证明 handoff 来自被解析的那个 run。
 	for name, call := range map[string]func() error{
 		"run id": func() error {
-			return verifyHandoffIdentityOnly(handoff, 13, "FlanChanXwO/javdb-cli", "v1.2.3", strings.Repeat("d", 40))
+			return verifyHandoffIdentityOnly(handoff, 13, "nu1lkali/javdb-web", "v1.2.3", strings.Repeat("d", 40))
 		},
 		"repo": func() error {
 			return verifyHandoffIdentityOnly(handoff, 12, "other/repo", "v1.2.3", strings.Repeat("d", 40))
 		},
 		"tag": func() error {
-			return verifyHandoffIdentityOnly(handoff, 12, "FlanChanXwO/javdb-cli", "v9.9.9", strings.Repeat("d", 40))
+			return verifyHandoffIdentityOnly(handoff, 12, "nu1lkali/javdb-web", "v9.9.9", strings.Repeat("d", 40))
 		},
 		"run head": func() error {
-			return verifyHandoffIdentityOnly(handoff, 12, "FlanChanXwO/javdb-cli", "v1.2.3", strings.Repeat("e", 40))
+			return verifyHandoffIdentityOnly(handoff, 12, "nu1lkali/javdb-web", "v1.2.3", strings.Repeat("e", 40))
 		},
 	} {
 		if err := call(); err == nil {

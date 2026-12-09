@@ -9,7 +9,7 @@ version=${VERSION:-dev}
 # Git 元数据不可用时保留真实的 unknown，而非把构建伪装成某个提交。
 commit=${COMMIT:-$(git -C "$repo_root" rev-parse --short HEAD 2>/dev/null || printf '%s' unknown)}
 build_date=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
-module='github.com/FlanChanXwO/javdb-cli/internal/buildinfo'
+module='github.com/nu1lkali/javdb-web/internal/buildinfo'
 ldflags="-s -w -X ${module}.Version=${version} -X ${module}.Commit=${commit} -X ${module}.BuildDate=${build_date}"
 output="$repo_root/build/javdb"
 if [ "$(go env GOOS)" = windows ]; then

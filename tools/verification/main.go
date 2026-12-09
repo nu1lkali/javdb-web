@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/tools/internal/verificationpolicy"
+	"github.com/nu1lkali/javdb-web/tools/internal/verificationpolicy"
 )
 
 type stageResult struct {

@@ -3,7 +3,7 @@ package javdb
 import (
 	"sort"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
 )
 
 // Re-export magnet helpers for SDK callers.

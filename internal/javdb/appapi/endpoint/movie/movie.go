@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"strconv"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/codec"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/search"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/codec"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/search"
 )
 
 // MovieEndpoint 提供影片详情、磁力、评论与番号解析 capability。
@@ -56,6 +56,16 @@ func (e *MovieEndpoint) MovieMagnets(movieID string) ([]map[string]any, error) {
 	return codec.ObjectArray(data["magnets"]), nil
 }
 
+// MovieMagnetsV2 读取 GET /api/v2/movies/{id}/magnets。
+// v2 在磁力之外还带 ED2K 等资源，故返回原始 payload 让调用方按 key 解码。
+func (e *MovieEndpoint) MovieMagnetsV2(movieID string) (map[string]json.RawMessage, error) {
+	var data map[string]json.RawMessage
+	if err := e.c.GetJSON("/api/v2/movies/"+movieID+"/magnets", nil, &data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
 // MovieComments 获取影片评论的一页数据。它只请求调用方指定的一页，绝不自动追取后续页。
 func (e *MovieEndpoint) MovieComments(movieID string, page, limit int) ([]map[string]any, error) {
 	params := movieCommentsParams(page, limit)
@@ -90,4 +100,23 @@ func decodeMovieComments(raw json.RawMessage) []map[string]any {
 		}
 	}
 	return filtered
+}
+
+// DeleteReview 按评论 id 删除当前账号在影片下的一条评论。与 user.Unmark 的区别是
+// 调用方已经知道 review id，不需要先读详情再定位。
+func (e *MovieEndpoint) DeleteReview(movieID, reviewID string) (map[string]any, error) {
+	var out map[string]any
+	if err := e.c.DeleteJSON("/api/v1/movies/"+movieID+"/reviews/"+reviewID, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// LikeReview 给评论点赞；同一接口再调一次即取消点赞，因此调用方不需要区分方向。
+func (e *MovieEndpoint) LikeReview(movieID, reviewID string) (map[string]any, error) {
+	var out map[string]any
+	if err := e.c.PostFormJSON("/api/v1/movies/"+movieID+"/reviews/"+reviewID+"/like", nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

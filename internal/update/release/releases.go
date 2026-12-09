@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/update/model"
+	"github.com/nu1lkali/javdb-web/internal/update/model"
 )
 
 const defaultReleasesEndpoint = "https://api.github.com/repos/" + model.GitHubRepository + "/releases?per_page=100"

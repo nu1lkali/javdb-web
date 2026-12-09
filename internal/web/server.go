@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	"github.com/FlanChanXwO/javdb-cli/internal/session/authstore"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/session/authstore"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 //go:embed static/index.html static/app.js static/style.css
@@ -42,6 +42,10 @@ type Server struct {
 	// authMu serializes account-store mutations: auth.json is a read-modify-write
 	// snapshot, so overlapping requests could otherwise drop each other's changes.
 	authMu sync.Mutex
+	// checkMu serializes batch account checks. One sweep at a time keeps the
+	// request rate at the intended pace and avoids two sweeps overwriting each
+	// other's per-account results.
+	checkMu sync.Mutex
 	// upstreamMu/lastUpstream pace interactive requests so a burst of clicks
 	// cannot outrun the documented human-like cadence.
 	upstreamMu   sync.Mutex
@@ -63,6 +67,62 @@ type Server struct {
 	// crawling thousands of pages looks like a scraper; dividing the load by the
 	// number of accounts keeps each one below its own rate limit.
 	pool *session.Pool
+	// crawlState remembers which items each crawl scope already produced, so an
+	// incremental run only reports what is new.
+	crawlState *crawlStateStore
+	// accountHealth keeps the last batch account check in memory. It is not
+	// persisted: a stale "valid" badge from last week would be worse than none.
+	accountHealth *accountHealthStore
+	// pace is the live request window shared by batch tasks. Workers read it
+	// before every wait instead of capturing a value when the task starts, so
+	// adjusting the delay applies to a run that is already in flight.
+	paceMu sync.RWMutex
+	pace   paceWindow
+}
+
+// paceWindow is a [min,max] random gap between upstream requests.
+type paceWindow struct {
+	Min time.Duration
+	Max time.Duration
+}
+
+// defaultPace matches the conservative defaults shown in the UI. It applies
+// until a caller sets something else.
+var defaultPace = paceWindow{Min: 4 * time.Second, Max: 8 * time.Second}
+
+// setPace installs a new window and returns the clamped values, so a caller can
+// echo back what will actually be used.
+func (s *Server) setPace(minD, maxD time.Duration) paceWindow {
+	if minD <= 0 {
+		minD = defaultPace.Min
+	}
+	if maxD < minD {
+		maxD = minD
+	}
+	s.paceMu.Lock()
+	s.pace = paceWindow{Min: minD, Max: maxD}
+	cur := s.pace
+	s.paceMu.Unlock()
+	return cur
+}
+
+// currentPace returns the window a worker should use right now.
+func (s *Server) currentPace() paceWindow {
+	s.paceMu.RLock()
+	cur := s.pace
+	s.paceMu.RUnlock()
+	if cur.Min <= 0 {
+		return defaultPace
+	}
+	return cur
+}
+
+// waitPace sleeps one random gap from the live window. Reading the window on
+// every call is what makes a mid-run delay change take effect on the next
+// request instead of the next task.
+func (s *Server) waitPace(ctx context.Context) error {
+	cur := s.currentPace()
+	return waitOrDone(ctx, cur.Min, cur.Max)
 }
 
 // rebuildPool refreshes the rotation from auth.json. Called at startup and after
@@ -137,6 +197,7 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	s := &Server{
 		client: client, options: options, tasks: newTaskManager(), logs: newLogBuffer(500),
 		imageClient: newImageClient(client.Proxy()), discover: &discoverCache{},
+		crawlState: newCrawlStateStore(), accountHealth: newAccountHealthStore(),
 	}
 	s.rebuildPool()
 	if n := s.pool.Len(); n > 1 {
@@ -145,7 +206,12 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/options", s.handleOptions)
+	mux.HandleFunc("GET /api/pace", s.handlePaceGet)
+	mux.HandleFunc("POST /api/pace", s.handlePaceSet)
 	mux.HandleFunc("GET /api/discover", s.paced(s.handleDiscover))
+	mux.HandleFunc("GET /api/latest", s.paced(s.handleLatest))
+	mux.HandleFunc("GET /api/lucky", s.paced(s.handleLucky))
+	mux.HandleFunc("GET /api/reviews/hot", s.paced(s.handleHotReviews))
 	mux.HandleFunc("GET /api/search", s.paced(s.handleSearch))
 	mux.HandleFunc("GET /api/detail", s.paced(s.handleDetail))
 	mux.HandleFunc("GET /api/magnets", s.paced(s.handleMagnets))
@@ -159,6 +225,8 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	mux.HandleFunc("POST /api/auth/use", s.handleAuthUse)
 	mux.HandleFunc("POST /api/auth/remove", s.handleAuthRemove)
 	mux.HandleFunc("GET /api/auth/check", s.paced(s.handleAuthCheck))
+	mux.HandleFunc("POST /api/auth/check-all", s.handleAuthCheckAll)
+	mux.HandleFunc("POST /api/auth/check", s.handleAuthCheckOne)
 	mux.HandleFunc("GET /api/config", s.handleConfigGet)
 	mux.HandleFunc("POST /api/config", s.handleConfigSet)
 	mux.HandleFunc("GET /api/browse", s.paced(s.handleBrowse))
@@ -166,20 +234,54 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	mux.HandleFunc("GET /api/entity", s.paced(s.handleEntity))
 	mux.HandleFunc("GET /api/rankings", s.paced(s.handleRankings))
 	mux.HandleFunc("GET /api/top250", s.paced(s.handleTop250))
+	mux.HandleFunc("GET /api/actors", s.paced(s.handleActors))
+	mux.HandleFunc("GET /api/actors/recommend", s.paced(s.handleActorsRecommend))
+	mux.HandleFunc("GET /api/series/letters", s.paced(s.handleSeriesLetters))
+	mux.HandleFunc("GET /api/series", s.paced(s.handleSeriesList))
+	mux.HandleFunc("GET /api/makers", s.paced(s.handleMakersList))
+	mux.HandleFunc("GET /api/directors", s.paced(s.handleDirectorsList))
+	mux.HandleFunc("GET /api/publisher", s.paced(s.handlePublisher))
+	mux.HandleFunc("GET /api/publisher-movies", s.paced(s.handlePublisherMovies))
+	mux.HandleFunc("GET /api/articles", s.paced(s.handleArticles))
+	mux.HandleFunc("GET /api/article", s.paced(s.handleArticle))
+	mux.HandleFunc("GET /api/recommend-periods", s.paced(s.handleRecommendPeriods))
+	mux.HandleFunc("GET /api/recommend-period", s.paced(s.handleRecommendPeriod))
+	mux.HandleFunc("GET /api/reviews/discover", s.paced(s.handleReviewsDiscover))
+	mux.HandleFunc("GET /api/search/magnet", s.paced(s.handleSearchMagnet))
+	mux.HandleFunc("GET /api/search/advanced", s.paced(s.handleAdvancedSearch))
+	mux.HandleFunc("GET /api/search/advanced/suggestions", s.paced(s.handleAdvancedSuggestions))
+	mux.HandleFunc("GET /api/users", s.handleUserProfile)
+	mux.HandleFunc("GET /api/users/additional", s.handleUserAdditional)
+	mux.HandleFunc("POST /api/collect", s.paced(s.handleCollect))
+	mux.HandleFunc("POST /api/collect/batch-uncollect", s.handleBatchUncollect)
+	mux.HandleFunc("GET /api/collected", s.handleCollected)
+	mux.HandleFunc("GET /api/collected/lists", s.handleCollectedLists)
+	mux.HandleFunc("GET /api/movie/lists", s.handleMovieLists)
+	mux.HandleFunc("POST /api/list/movie-action", s.paced(s.handleListMovieAction))
+	mux.HandleFunc("POST /api/list/create", s.paced(s.handleListCreate))
+	mux.HandleFunc("POST /api/list/rename", s.paced(s.handleListRename))
+	mux.HandleFunc("POST /api/list/delete", s.paced(s.handleListDelete))
+	mux.HandleFunc("POST /api/review/delete", s.paced(s.handleReviewDelete))
+	mux.HandleFunc("POST /api/review/like", s.paced(s.handleReviewLike))
 	mux.HandleFunc("GET /api/my-lists", s.paced(s.handleMyLists))
 	mux.HandleFunc("GET /api/user", s.paced(s.handleUserList))
 	mux.HandleFunc("POST /api/mark", s.paced(s.handleMark))
 	mux.HandleFunc("POST /api/unmark", s.paced(s.handleUnmark))
 	mux.HandleFunc("POST /api/export-all", s.handleExportAll)
+	mux.HandleFunc("GET /api/crawl/dimensions", s.handleCrawlDimensions)
+	mux.HandleFunc("GET /api/crawl/state", s.handleCrawlState)
+	mux.HandleFunc("POST /api/crawl/reset", s.handleCrawlReset)
 	mux.HandleFunc("POST /api/magnets-export", s.handleMagnetsExport)
 	mux.HandleFunc("GET /api/tasks", s.handleTasksList)
 	mux.HandleFunc("POST /api/tasks", s.handleTaskCreate)
 	mux.HandleFunc("GET /api/tasks/{id}", s.handleTaskGet)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.handleTaskCancel)
+	mux.HandleFunc("POST /api/tasks/{id}/retry", s.handleTaskRetry)
 	mux.HandleFunc("GET /api/tasks/{id}/download", s.handleTaskDownload)
 	mux.HandleFunc("POST /api/tasks/{id}/delete", s.handleTaskDelete)
 	mux.HandleFunc("GET /api/tasks/{id}/detail", s.handleTaskDetail)
 	mux.HandleFunc("GET /api/logs", s.handleLogsRecent)
+	mux.HandleFunc("POST /api/logs/clear", s.handleLogsClear)
 	mux.HandleFunc("GET /api/logs/stream", s.handleLogStream)
 	mux.HandleFunc("GET /api/image", s.handleImage)
 	// Static assets must not be cached: the UI is embedded in the binary and
@@ -339,10 +441,29 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
+// handleMagnets returns magnets for one movie. With v=2 it reads the v2
+// endpoint, which carries extra resource kinds (ED2K and similar) alongside the
+// torrent list, so the UI can offer them without a second round trip.
 func (s *Server) handleMagnets(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "query parameter id is required")
+		return
+	}
+	if r.URL.Query().Get("v") == "2" {
+		bundle, err := upstreamRead(s, r.Context(), func(c *session.Client) (map[string][]map[string]any, error) {
+			return c.MovieMagnetsEx(r.Context(), id)
+		})
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items":  nonNil(bundle["magnets"]),
+			"ed2k":   nonNil(bundle["ed2k"]),
+			"uris":   magnetURIs(bundle["magnets"]),
+			"groups": magnetGroupNames(bundle),
+		})
 		return
 	}
 	magnets, err := upstreamRead(s, r.Context(), func(c *session.Client) ([]map[string]any, error) {
@@ -497,6 +618,18 @@ func magnetURIs(items []map[string]any) []string {
 	return out
 }
 
+// magnetGroupNames lists the resource kinds a v2 response actually carried, so
+// an unexpected key shows up in the UI instead of being silently dropped.
+func magnetGroupNames(bundle map[string][]map[string]any) []string {
+	out := make([]string, 0, len(bundle))
+	for k, v := range bundle {
+		if len(v) > 0 {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func normalizedPage(page int) int {
 	if page <= 0 {
 		return 1
@@ -512,9 +645,20 @@ func nonNil[T any](items []T) []T {
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
+	// Marshal before writing the status: encoding after WriteHeader would leave a
+	// 200 with an empty body, which looks like a successful empty response and is
+	// far harder to diagnose than a plain 500.
+	body, err := json.Marshal(payload)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"response encoding failed"}`))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+	_, _ = w.Write(body)
+	_, _ = w.Write([]byte("\n"))
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

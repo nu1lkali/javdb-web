@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
 )
 
 func TestRankingPeriod(t *testing.T) {

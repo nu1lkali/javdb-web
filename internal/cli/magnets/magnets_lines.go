@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/jsonx"
-	"github.com/FlanChanXwO/javdb-cli/internal/display"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/common/jsonx"
+	"github.com/nu1lkali/javdb-web/internal/display"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
 )
 
 // writeMagnets 用 magnet 投影写出磁力行文本；空列表输出 (无磁力链)。

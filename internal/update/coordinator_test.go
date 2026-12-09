@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/buildinfo"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/model"
+	"github.com/nu1lkali/javdb-web/internal/buildinfo"
+	"github.com/nu1lkali/javdb-web/internal/update/model"
 )
 
 func TestCoordinatorInstallsReleaseOnlyWhenNewer(t *testing.T) {
@@ -68,7 +68,7 @@ func TestCoordinatorUsesPackageManagerForManagedInstall(t *testing.T) {
 	if _, err := coordinator.Execute(context.Background(), model.Request{BuildInfo: buildinfo.Info{Version: "v0.1.1"}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(runner.calls) != 1 || runner.calls[0] != "go install github.com/FlanChanXwO/javdb-cli/cmd/javdb@v0.2.0" {
+	if len(runner.calls) != 1 || runner.calls[0] != "go install github.com/nu1lkali/javdb-web/cmd/javdb@v0.2.0" {
 		t.Fatalf("runner calls = %#v", runner.calls)
 	}
 }

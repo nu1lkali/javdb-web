@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
 )
 
 // poolCooldown is how long an account is skipped after upstream rejected its

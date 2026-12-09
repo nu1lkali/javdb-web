@@ -5,7 +5,7 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/logging"
+	"github.com/nu1lkali/javdb-web/internal/logging"
 )
 
 // Streams 保存调用方提供的标准输入、标准输出和错误输出。

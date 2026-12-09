@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/session"
 )
 
 // TestNewBuildsAuthCommandTree 锁定 auth 命令组：顶层 auth + login/list/use/remove/check。

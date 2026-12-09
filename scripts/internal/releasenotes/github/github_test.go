@@ -7,7 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/model"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/model"
 )
 
 func TestClientReadsPullRequestSources(t *testing.T) {

@@ -3,7 +3,7 @@ package session
 import (
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
 )
 
 // newPoolTestClient builds a client that never reaches the network: a sibling

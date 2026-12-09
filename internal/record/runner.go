@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/session"
 )
 
 // BatchRunner 是只读命令的管道化执行器：

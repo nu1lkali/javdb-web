@@ -2,7 +2,7 @@
 
 [Documentation](../index.md) · [简体中文](../zh-CN/sdk.md)
 
-The public SDK is imported from `github.com/FlanChanXwO/javdb-cli/sdk` and
+The public SDK is imported from `github.com/nu1lkali/javdb-web/sdk` and
 declares `package javdb`. It is the same remote capability surface used by the
 CLI; it does not load `auth.json` or manage local accounts for an application.
 
@@ -11,14 +11,14 @@ CLI; it does not load `auth.json` or manage local accounts for an application.
 Pin an exact published tag in applications:
 
 ```bash
-go get github.com/FlanChanXwO/javdb-cli/sdk@vX.Y.Z
+go get github.com/nu1lkali/javdb-web/sdk@vX.Y.Z
 ```
 
 ## Migrating from `/javdb`
 
 This is a breaking import-path migration. Replace
-`github.com/FlanChanXwO/javdb-cli/javdb` with
-`github.com/FlanChanXwO/javdb-cli/sdk` in each import declaration, then resolve
+`github.com/nu1lkali/javdb-web/javdb` with
+`github.com/nu1lkali/javdb-web/sdk` in each import declaration, then resolve
 dependencies at a release containing this move. The package name, public types,
 and documented methods remain `javdb`, so selectors such as `javdb.New` do not
 change. The former `/javdb` import path is no longer supported.

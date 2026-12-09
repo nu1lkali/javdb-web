@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/session/authstore"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/session/authstore"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // Concurrent replays share one login and persist its token before successful results escape.

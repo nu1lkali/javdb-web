@@ -6,7 +6,7 @@ import (
 	"math"
 	"sync"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
 )
 
 // MovieAssetMetadata 是通过读取资产媒体本身得到的 best-effort 元数据。

@@ -5,8 +5,8 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/common/scalar"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
 )
 
 // writeComments 以可读的逐条形式输出评论；保留完整内容与字段降级，不新增截断。

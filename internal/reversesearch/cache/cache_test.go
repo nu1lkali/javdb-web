@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/provider"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/provider"
 )
 
 func sampleResponse() *provider.Response {

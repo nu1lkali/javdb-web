@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/proxyutil"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/media"
+	"github.com/nu1lkali/javdb-web/internal/common/proxyutil"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/media"
 )
 
 // The browser cannot reach JavDB's image CDN directly in some networks (proxy

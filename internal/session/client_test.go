@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	storageroute "github.com/FlanChanXwO/javdb-cli/internal/storage/route"
-	"github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	storageroute "github.com/nu1lkali/javdb-web/internal/storage/route"
+	"github.com/nu1lkali/javdb-web/sdk"
 )
 
 // isolateHome points the platform home lookups at a fresh temp directory so config

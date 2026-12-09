@@ -96,6 +96,22 @@ func (c *Client) PostFormWithContext(ctx context.Context, urlStr string, form ur
 	return c.Do(req)
 }
 
+// DoFormWithContext issues a form request with an arbitrary method. PATCH and
+// DELETE-with-body are rare enough that one generic entry point is simpler than
+// a wrapper per verb.
+func (c *Client) DoFormWithContext(ctx context.Context, method, urlStr string, form url.Values, headers map[string]string) (*http.Response, error) {
+	body := strings.NewReader(form.Encode())
+	req, err := http.NewRequestWithContext(ctx, method, urlStr, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("content-type", "application/x-www-form-urlencoded")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	return c.Do(req)
+}
+
 // Delete issues a DELETE with query params already in urlStr using context.Background().
 func (c *Client) Delete(urlStr string, headers map[string]string) (*http.Response, error) {
 	return c.DeleteWithContext(context.Background(), urlStr, headers)

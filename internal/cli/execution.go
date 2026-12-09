@@ -7,11 +7,11 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/logging"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/process"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/logging"
+	"github.com/nu1lkali/javdb-web/internal/update/process"
 )
 
 func configureLogging(cmd *cobra.Command, streams *environment.Streams) error {

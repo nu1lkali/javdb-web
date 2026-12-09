@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // exportPageSize is the page size used when collecting every page of a result
@@ -328,8 +328,10 @@ func (s *Server) exportCollectAll(ctx context.Context, source string, p map[stri
 	seen := map[string]bool{}
 	pages := 0
 	// Caller may tune the delay window, but waitOrDone clamps both bounds up to
-	// minRequestInterval so the safe floor can never be bypassed.
+	// minRequestInterval so the safe floor can never be bypassed. The window is
+	// installed as the live pace so a mid-run change applies to this loop.
 	delayMin, delayMax := resolveDelayRange(p)
+	s.setPace(delayMin, delayMax)
 	// The upstream caps every page at 50 items regardless of the requested
 	// limit, so we cannot stop based on len(items) < exportPageSize. Instead we
 	// keep paging until a page yields no new (unseen) items, with a hard cap.
@@ -337,7 +339,7 @@ func (s *Server) exportCollectAll(ctx context.Context, source string, p map[stri
 	for page := 1; page <= exportMaxPages; page++ {
 		// Pace page requests like a human flipping through pages.
 		if page > 1 {
-			if err := waitOrDone(ctx, delayMin, delayMax); err != nil {
+			if err := s.waitPace(ctx); err != nil {
 				return nil, pages, err
 			}
 		}
@@ -395,6 +397,9 @@ type magnetExportRow struct {
 	Number      string `json:"number"`
 	Title       string `json:"title"`
 	ReleaseDate string `json:"release_date"`
+	Score       string `json:"score"`
+	Duration    string `json:"duration"`
+	Source      string `json:"source"`
 	MagnetCount int    `json:"magnet_count"`
 	MaxTitle    string `json:"max_title"`
 	MaxSize     string `json:"max_size"`
@@ -407,13 +412,100 @@ type magnetExportRow struct {
 	LtxTitle    string `json:"ltx_title"`
 	LtxSize     string `json:"ltx_size"`
 	LtxLink     string `json:"ltx_link"`
-	Status      string `json:"status"`
+	// ED2K is a separate resource kind, not a torrent edition: it is recorded
+	// beside the magnets instead of competing with them for the "kept" slot.
+	Ed2kCount int    `json:"ed2k_count"`
+	Ed2kTitle string `json:"ed2k_title"`
+	Ed2kSize  string `json:"ed2k_size"`
+	Ed2kLink  string `json:"ed2k_link"`
+	Status    string `json:"status"`
 	// Kept is the edition this run decided to keep, and KeptLink its magnet.
 	// A movie without the requested edition falls back to the main magnet and
 	// says so here, so the Excel column is never a silent lie.
 	Kept     string `json:"kept"`
 	KeptLink string `json:"kept_link"`
 	fallback bool
+}
+
+// magnetResources is what one movie actually offers upstream: torrent magnets
+// and, when the extended endpoint answered, ED2K resources.
+type magnetResources struct {
+	Magnets []map[string]any
+	Ed2k    []map[string]any
+	// Extended records whether the v2 endpoint answered. It is reported so a
+	// run that silently fell back to v1 is visible in the task note.
+	Extended bool
+}
+
+// resourceKind classifies one v2 entry. v1 records carry no type but always have
+// a hash, which is treated as a torrent.
+func resourceKind(m map[string]any) string {
+	t := strings.ToLower(strings.TrimSpace(exportToStr(m["type"])))
+	u := strings.ToLower(strings.TrimSpace(exportToStr(m["url"])))
+	switch {
+	case t == "ed2k", strings.HasPrefix(u, "ed2k://"):
+		return "ed2k"
+	case t == "magnet", strings.HasPrefix(u, "magnet:"):
+		return "magnet"
+	case t == "" && exportToStr(m["hash"]) != "":
+		return "magnet"
+	}
+	return t
+}
+
+// splitResources groups entries by kind and drops anything unrecognised.
+func splitResources(items []map[string]any) magnetResources {
+	out := magnetResources{}
+	for _, m := range items {
+		switch resourceKind(m) {
+		case "ed2k":
+			out.Ed2k = append(out.Ed2k, m)
+		case "magnet":
+			out.Magnets = append(out.Magnets, m)
+		}
+	}
+	return out
+}
+
+// fetchMagnetResources reads the extended endpoint and falls back to the classic
+// one. The extended read is preferred because it carries ED2K resources at no
+// extra request; the fallback keeps a movie usable when v2 is unavailable.
+func (s *Server) fetchMagnetResources(ctx context.Context, client *session.Client, id string) (magnetResources, error) {
+	bundle, err := client.MovieMagnetsEx(ctx, id)
+	if err == nil {
+		raw := make([]map[string]any, 0, len(bundle["magnets"]))
+		for _, group := range bundle {
+			raw = append(raw, group...)
+		}
+		res := splitResources(raw)
+		res.Extended = true
+		if len(res.Magnets) > 0 || len(res.Ed2k) > 0 {
+			return res, nil
+		}
+	}
+	magnets, v1Err := client.MovieMagnets(ctx, id)
+	if v1Err != nil {
+		if err != nil {
+			return magnetResources{}, err
+		}
+		return magnetResources{}, v1Err
+	}
+	res := splitResources(magnets)
+	if len(res.Magnets) == 0 {
+		res.Magnets = magnets
+	}
+	return res, nil
+}
+
+// ed2kURI returns the link of an ED2K resource. The v2 entry stores it in url;
+// older records only expose the encoded keepshare target, which is not a usable
+// link and is therefore ignored.
+func ed2kURI(m map[string]any) string {
+	u := strings.TrimSpace(exportToStr(m["url"]))
+	if strings.HasPrefix(strings.ToLower(u), "ed2k://") {
+		return u
+	}
+	return ""
 }
 
 // Magnet version preference. A movie can have a main magnet plus a Chinese
@@ -520,34 +612,56 @@ func waitOrDone(ctx context.Context, minD, maxD time.Duration) error {
 
 // MagnetExportStats summarizes a magnet export run.
 type MagnetExportStats struct {
-	Total   int `json:"total"`
-	Success int `json:"success"`
-	WithSub int `json:"with_sub"`
-	WithLtx int `json:"with_ltx"`
+	Total    int `json:"total"`
+	Success  int `json:"success"`
+	WithSub  int `json:"with_sub"`
+	WithLtx  int `json:"with_ltx"`
+	WithEd2k int `json:"with_ed2k"`
+	// Extended counts movies read through the extended endpoint. A run where it
+	// stays near zero means ED2K was unavailable and v1 was used instead.
+	Extended int `json:"extended"`
 	// Fallback counts movies that lacked the requested edition and were kept as
 	// the main magnet instead.
 	Fallback int `json:"fallback"`
+	Errors   int `json:"errors"`
+	// AbortReason is set when the run stopped early because upstream kept
+	// failing. A caller must treat the result as incomplete.
+	AbortReason string `json:"abort_reason,omitempty"`
 }
 
-// runMagnetsExport fetches magnets for each movie and applies the classification
-// rules. progress(done, total) is called after each movie so async tasks can
-// report a live progress bar.
-func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, prefer string, delayMin, delayMax time.Duration, progress func(done, total int)) ([]magnetExportRow, MagnetExportStats) {
-	rows := make([]magnetExportRow, 0, len(movies))
+// magnetErrorBudget is how many movies may fail in a row before a run gives up.
+// One broken movie is data (no magnets); eight in a row is an account or network
+// problem, and continuing would only burn requests.
+const magnetErrorBudget = 8
+
+// runMagnetsExport fetches magnets for each collected item and applies the
+// classification rules. progress(done, total) is called after each movie so
+// async tasks can report a live progress bar.
+func (s *Server) runMagnetsExport(ctx context.Context, items []crawlItem, prefer, source string, delayMin, delayMax time.Duration, progress func(done, total int)) ([]magnetExportRow, MagnetExportStats) {
+	rows := make([]magnetExportRow, 0, len(items))
 	prefer = exportNormalizePrefer(prefer)
-	total := len(movies)
-	for idx, movie := range movies {
+	// Start from the requested window, then keep re-reading it: the magnet pass
+	// is the long part of a crawl, so this is where a live delay change matters
+	// most.
+	s.setPace(delayMin, delayMax)
+	total := len(items)
+	consecutiveErrors := 0
+	extended := 0
+	var abortReason string
+	for idx, item := range items {
 		if ctx.Err() != nil {
-			return rows, MagnetExportStats{Total: len(rows)}
+			break
 		}
-		id := exportToStr(movie["id"])
 		row := magnetExportRow{
-			Number:      exportToStr(movie["number"]),
-			Title:       exportToStr(movie["title"]),
-			ReleaseDate: exportToStr(movie["release_date"]),
+			Number:      item.Number,
+			Title:       item.Title,
+			ReleaseDate: item.ReleaseDate,
+			Score:       item.Score,
+			Duration:    item.Duration,
+			Source:      source,
 			Status:      "ok",
 		}
-		if id == "" {
+		if item.ID == "" {
 			row.Status = "skip: no id"
 			rows = append(rows, row)
 			if progress != nil {
@@ -559,21 +673,22 @@ func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, 
 		// Pace before every upstream magnet request, including the first one and
 		// every retry. The list pages already consumed the window, so this keeps
 		// the gap between the last page and the first magnet request honest.
-		if err := waitOrDone(ctx, delayMin, delayMax); err != nil {
-			return rows, MagnetExportStats{Total: len(rows)}
+		if err := s.waitPace(ctx); err != nil {
+			break
 		}
 
-		var magnets []map[string]any
+		var res magnetResources
 		var err error
 		client := s.upstream()
 		for attempt := 0; attempt < 3; attempt++ {
 			if attempt > 0 {
 				// A retry is still an upstream request: it must observe the floor.
-				if waitErr := waitOrDone(ctx, delayMin, delayMax); waitErr != nil {
-					return rows, MagnetExportStats{Total: len(rows)}
+				if waitErr := s.waitPace(ctx); waitErr != nil {
+					err = waitErr
+					break
 				}
 			}
-			magnets, err = client.MovieMagnets(ctx, id)
+			res, err = s.fetchMagnetResources(ctx, client, item.ID)
 			if err == nil {
 				break
 			}
@@ -583,18 +698,29 @@ func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, 
 				client = s.upstream()
 			}
 			if ctx.Err() != nil {
-				return rows, MagnetExportStats{Total: len(rows)}
+				break
 			}
 		}
 		if err != nil {
 			row.Status = "error: " + err.Error()
 			rows = append(rows, row)
+			consecutiveErrors++
 			if progress != nil {
 				progress(idx+1, total)
 			}
+			if consecutiveErrors >= magnetErrorBudget {
+				abortReason = fmt.Sprintf("连续 %d 部影片抓取失败，已停止（%v）", consecutiveErrors, err)
+				s.logf("error", "磁力抓取连续失败 %d 次，任务提前停止：%v", consecutiveErrors, err)
+				break
+			}
 			continue
 		}
+		consecutiveErrors = 0
+		if res.Extended {
+			extended++
+		}
 
+		magnets := res.Magnets
 		row.MagnetCount = len(magnets)
 		number := row.Number
 		if best, _ := exportPickLargest(magnets, nil); best != nil {
@@ -618,14 +744,30 @@ func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, 
 			row.LtxSize = exportFormatSizeMB(exportMagnetSize(ltx))
 			row.LtxLink = javdb.MagnetURI(ltx)
 		}
-		s.applyMagnetPreference(&row, prefer)
+		if ed2k, cnt := exportPickLargest(res.Ed2k, func(m map[string]any) bool {
+			return ed2kURI(m) != ""
+		}); ed2k != nil {
+			row.Ed2kCount = cnt
+			row.Ed2kTitle = exportToStr(ed2k["name"])
+			row.Ed2kSize = exportFormatSizeMB(exportMagnetSize(ed2k))
+			row.Ed2kLink = ed2kURI(ed2k)
+		}
+		if len(magnets) == 0 && len(res.Ed2k) == 0 {
+			row.Status = "ok: 无资源"
+		}
 		rows = append(rows, row)
 		if progress != nil {
 			progress(idx+1, total)
 		}
 	}
 
-	stats := MagnetExportStats{Total: len(rows)}
+	// The preference pass runs after the loop so a row is only labelled once all
+	// its editions are known, and so an aborted run still labels what it kept.
+	for i := range rows {
+		s.applyMagnetPreference(&rows[i], prefer)
+	}
+
+	stats := MagnetExportStats{Total: len(rows), AbortReason: abortReason, Extended: extended}
 	for _, row := range rows {
 		if row.SubCount > 0 {
 			stats.WithSub++
@@ -633,11 +775,16 @@ func (s *Server) runMagnetsExport(ctx context.Context, movies []map[string]any, 
 		if row.LtxCount > 0 {
 			stats.WithLtx++
 		}
+		if row.Ed2kCount > 0 {
+			stats.WithEd2k++
+		}
 		if row.fallback {
 			stats.Fallback++
 		}
-		if row.Status == "ok" {
+		if row.Status == "ok" || row.Status == "ok: 无资源" {
 			stats.Success++
+		} else if strings.HasPrefix(row.Status, "error") {
+			stats.Errors++
 		}
 	}
 	return rows, stats
@@ -698,14 +845,21 @@ func (s *Server) handleMagnetsExport(w http.ResponseWriter, r *http.Request) {
 	// two concurrent crawls.
 	s.batchMu.Lock()
 	defer s.batchMu.Unlock()
-	rows, stats := s.runMagnetsExport(r.Context(), req.Movies, req.Prefer, delayMin, delayMax, nil)
+	items := make([]crawlItem, 0, len(req.Movies))
+	for _, m := range req.Movies {
+		items = append(items, crawlItemFromMovie(m))
+	}
+	rows, stats := s.runMagnetsExport(r.Context(), items, req.Prefer, "手动导出", delayMin, delayMax, nil)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"rows":     rows,
-		"total":    stats.Total,
-		"with_sub": stats.WithSub,
-		"with_ltx": stats.WithLtx,
-		"success":  stats.Success,
-		"fallback": stats.Fallback,
-		"prefer":   exportNormalizePrefer(req.Prefer),
+		"rows":      rows,
+		"total":     stats.Total,
+		"with_sub":  stats.WithSub,
+		"with_ltx":  stats.WithLtx,
+		"with_ed2k": stats.WithEd2k,
+		"success":   stats.Success,
+		"errors":    stats.Errors,
+		"extended":  stats.Extended,
+		"fallback":  stats.Fallback,
+		"prefer":    exportNormalizePrefer(req.Prefer),
 	})
 }

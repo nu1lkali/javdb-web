@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	"github.com/FlanChanXwO/javdb-cli/internal/session/authstore"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/session/authstore"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
 )
 
 // TestMarkBatchPartialFailure 批量 mark：部分远端写失败逐项可见并最终非零。

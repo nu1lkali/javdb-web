@@ -1,4 +1,4 @@
-module github.com/FlanChanXwO/javdb-cli
+module github.com/nu1lkali/javdb-web
 
 go 1.27.3
 

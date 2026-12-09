@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
 )
 
 // Schema 是管道信封的固定 schema。

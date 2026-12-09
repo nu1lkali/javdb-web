@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 // bootstrapHosts 是并发探测的固定入口，顺序即 tie-break 的固定 bootstrap 顺序。

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/cache"
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/provider"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/cache"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/provider"
 )
 
 func executeCache(t *testing.T, home string, args ...string) (string, string, error) {

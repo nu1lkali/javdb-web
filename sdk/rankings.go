@@ -3,7 +3,7 @@ package javdb
 import (
 	"context"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
 )
 
 // RankingPeriod re-export.

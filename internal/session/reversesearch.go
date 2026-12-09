@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/proxyutil"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/cache"
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/provider"
-	"github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/common/proxyutil"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/cache"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/provider"
+	"github.com/nu1lkali/javdb-web/sdk"
 )
 
 // ReverseSearchSetup 是一次反搜调用所需的公开 SDK client 与已解析 source。

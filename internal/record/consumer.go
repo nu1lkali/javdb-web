@@ -9,9 +9,9 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/logging"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/logging"
 )
 
 // KindTag 是标签目录条目的稳定 kind（kind 集合的最小契约之外按需扩展）。

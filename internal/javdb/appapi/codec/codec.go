@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/jsonx"
+	"github.com/nu1lkali/javdb-web/internal/common/jsonx"
 )
 
 // ObjectArray 解码 JSON object 数组，保持 App API 原有的 nil/非法输入语义。

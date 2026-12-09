@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/codec"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/movie"
+	"github.com/nu1lkali/javdb-web/internal/common/scalar"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/codec"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/movie"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 // CollectionSpecs maps collection kind → (path, response list key).
@@ -195,4 +197,164 @@ func (e *UserEndpoint) RecentViewed() ([]map[string]any, error) {
 		return nil, err
 	}
 	return codec.ObjectArray(data["movies"]), nil
+}
+
+// collectPaths 把实体种类映射到它的收藏动作前缀。上游把「收藏/取消收藏」统一挂在
+// 实体自身的 collect_actions 上，动作名放在表单的 name 字段里。
+var collectPaths = map[string]string{
+	"actor":    "/api/v1/actors/",
+	"code":     "/api/v1/codes/",
+	"series":   "/api/v1/series/",
+	"director": "/api/v1/directors/",
+	"maker":    "/api/v1/makers/",
+	"list":     "/api/v1/lists/",
+}
+
+// CollectAction 收藏或取消收藏一个实体。
+// kind ∈ actor|code|series|director|maker|list，action ∈ collect|uncollect。
+func (e *UserEndpoint) CollectAction(kind, id, action string) (map[string]any, error) {
+	prefix, ok := collectPaths[kind]
+	if !ok {
+		return nil, fmt.Errorf("collect kind must be one of actor|code|series|director|maker|list")
+	}
+	if action != "collect" && action != "uncollect" {
+		return nil, fmt.Errorf("action must be collect or uncollect")
+	}
+	var out map[string]any
+	if err := e.c.PostFormJSON(prefix+id+"/collect_actions", map[string]string{"name": action}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// BatchUncollectActors 批量取消收藏演员。ids 为空时直接拒绝，避免把一次误点变成
+// 一次「全部取消」的上游请求。
+func (e *UserEndpoint) BatchUncollectActors(ids []string) (map[string]any, error) {
+	clean := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if s := strings.TrimSpace(id); s != "" {
+			clean = append(clean, s)
+		}
+	}
+	if len(clean) == 0 {
+		return nil, fmt.Errorf("ids is required")
+	}
+	var out map[string]any
+	if err := e.c.DeleteFormJSON("/api/v1/actors/batch_uncollection",
+		map[string]string{"ids": strings.Join(clean, ",")}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CollectedPageLimit 读取一页收藏，带 limit 与类型筛选，并返回完整响应体，便于
+// 前端拿到总数等分页字段。kind ∈ actors|series|codes|makers|directors。
+func (e *UserEndpoint) CollectedPageLimit(kind string, page, limit int, typ string) (model.SearchResult, error) {
+	spec, ok := CollectionSpecs[kind]
+	if !ok {
+		return nil, fmt.Errorf("collection kind must be one of actors|series|codes|makers|directors")
+	}
+	if page <= 0 {
+		page = 1
+	}
+	if limit <= 0 {
+		limit = 30
+	}
+	params := map[string]string{
+		"page":  strconv.Itoa(page),
+		"limit": strconv.Itoa(limit),
+	}
+	if typ != "" {
+		params["type"] = typ
+	}
+	var out model.SearchResult
+	if err := e.c.GetJSON(spec.Path, params, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CollectedLists 读取收藏的清单。它与其它收藏走不同的响应形状，因此单独一条路径。
+func (e *UserEndpoint) CollectedLists(page, limit int) (model.SearchResult, error) {
+	if page <= 0 {
+		page = 1
+	}
+	if limit <= 0 {
+		limit = 30
+	}
+	var out model.SearchResult
+	if err := e.c.GetJSON("/api/v1/users/collected_lists", map[string]string{
+		"page": strconv.Itoa(page), "limit": strconv.Itoa(limit),
+	}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListSimple 读取影片可加入的清单，响应里带「是否已加入」标记。
+func (e *UserEndpoint) ListSimple(movieID string, page, limit int) (model.SearchResult, error) {
+	if page <= 0 {
+		page = 1
+	}
+	if limit <= 0 {
+		limit = 24
+	}
+	var out model.SearchResult
+	if err := e.c.GetJSON("/api/v1/lists/simple", map[string]string{
+		"movie_id": movieID, "page": strconv.Itoa(page), "limit": strconv.Itoa(limit),
+	}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListMovieAction 把影片加入或移出清单。action ∈ add|remove。
+func (e *UserEndpoint) ListMovieAction(listID, movieID, action string) (map[string]any, error) {
+	if action != "add" && action != "remove" {
+		return nil, fmt.Errorf("action must be add or remove")
+	}
+	var out map[string]any
+	if err := e.c.PostFormJSON("/api/v1/lists/"+listID+"/movie_actions", map[string]string{
+		"movie_id": movieID, "name": action,
+	}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CreateList 新建清单，并把 movieID 直接放进去。
+func (e *UserEndpoint) CreateList(movieID, name string) (map[string]any, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
+	var out map[string]any
+	if err := e.c.PostFormJSON("/api/v1/lists", map[string]string{
+		"movie_id": movieID, "name": name,
+	}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// UpdateListName 重命名清单。上游把新名字放在 query 里。
+func (e *UserEndpoint) UpdateListName(listID, name string) (map[string]any, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
+	var out map[string]any
+	if err := e.c.PatchJSON("/api/v1/lists/"+listID, map[string]string{"name": name}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// DeleteList 删除清单。
+func (e *UserEndpoint) DeleteList(listID string) (map[string]any, error) {
+	var out map[string]any
+	if err := e.c.DeleteJSON("/api/v1/lists/"+listID, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

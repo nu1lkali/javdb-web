@@ -146,9 +146,9 @@ func TestReleaseTrustPublishedReleaseAndHandoff(t *testing.T) {
 			return
 		}
 		switch request.URL.Path {
-		case "/repos/FlanChanXwO/javdb-cli/releases/tags/v1.2.3":
+		case "/repos/nu1lkali/javdb-web/releases/tags/v1.2.3":
 			fmt.Fprint(writer, `{"tag_name":"v1.2.3","draft":false,"published_at":"2026-09-20T00:00:00Z"}`)
-		case "/repos/FlanChanXwO/javdb-cli/actions/runs/42":
+		case "/repos/nu1lkali/javdb-web/actions/runs/42":
 			fmt.Fprintf(writer, `{"name":"Release","conclusion":"success","head_sha":%q}`, commit)
 		default:
 			http.NotFound(writer, request)
@@ -157,13 +157,13 @@ func TestReleaseTrustPublishedReleaseAndHandoff(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	client := githubReleaseClient{BaseURL: server.URL, Token: "test-token", HTTP: server.Client()}
-	if err := verifyPublishedRelease(client, "FlanChanXwO/javdb-cli", "v1.2.3"); err != nil {
+	if err := verifyPublishedRelease(client, "nu1lkali/javdb-web", "v1.2.3"); err != nil {
 		t.Fatalf("verify published release: %v", err)
 	}
-	if err := verifyReleaseHandoff(client, "FlanChanXwO/javdb-cli", 42, "Release", commit); err != nil {
+	if err := verifyReleaseHandoff(client, "nu1lkali/javdb-web", 42, "Release", commit); err != nil {
 		t.Fatalf("verify release handoff: %v", err)
 	}
-	if err := verifyReleaseHandoff(client, "FlanChanXwO/javdb-cli", 42, "Release", ""); err != nil {
+	if err := verifyReleaseHandoff(client, "nu1lkali/javdb-web", 42, "Release", ""); err != nil {
 		t.Fatalf("verify recovery handoff without head binding: %v", err)
 	}
 }

@@ -13,9 +13,9 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/buildinfo"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/model"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/process"
+	"github.com/nu1lkali/javdb-web/internal/buildinfo"
+	"github.com/nu1lkali/javdb-web/internal/update/model"
+	"github.com/nu1lkali/javdb-web/internal/update/process"
 )
 
 // InstallSource aliases the shared update source model.
@@ -132,7 +132,7 @@ func homebrewKeg(executablePath, binaryName string) (formula, kegRoot string, ok
 
 func isGoInstall(executable string, deps sourceDetector) (bool, error) {
 	buildInfo, ok := deps.readBuildInfo()
-	if !ok || buildInfo == nil || buildInfo.Main.Path != "github.com/FlanChanXwO/javdb-cli" {
+	if !ok || buildInfo == nil || buildInfo.Main.Path != "github.com/nu1lkali/javdb-web" {
 		return false, nil
 	}
 	binDirectory := deps.getenv("GOBIN")

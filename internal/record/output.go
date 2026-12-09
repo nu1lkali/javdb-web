@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/jsonx"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/common/jsonx"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
 )
 
 // OutputMode 是命令的输出格式。

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/session"
 )
 
 // TestDetailNDJSONStdinBatch 从 stdin 消费 movie 信封批，逐项解析并输出详情

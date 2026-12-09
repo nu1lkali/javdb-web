@@ -3,7 +3,7 @@ package lists
 import (
 	"fmt"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/record"
+	"github.com/nu1lkali/javdb-web/internal/record"
 )
 
 // listEnvelope 将 API 返回的合集原始项投影为统一的列表信封。

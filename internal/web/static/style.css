@@ -29,8 +29,9 @@ body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Micros
 .search-row { display:flex; gap:12px; }
 .search-input-wrap { position:relative; flex:1; }
 .search-icon { position:absolute; left:14px; top:50%; transform:translateY(-50%); font-size:20px; color:var(--muted); }
-#q { width:100%; padding:12px 14px 12px 40px; border:1px solid var(--border); border-radius:8px; font-size:15px; outline:none; }
-#q:focus { border-color:var(--primary); box-shadow:0 0 0 3px var(--soft); }
+/* 影片与磁链两个搜索框共用同一套外观，避免新增入口时出现裸输入框。 */
+.search-input-wrap input { display:block; width:100%; box-sizing:border-box; padding:12px 14px 12px 40px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:15px; outline:none; }
+.search-input-wrap input:focus { border-color:var(--primary); box-shadow:0 0 0 3px var(--soft); }
 .btn { padding:9px 15px; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--text); cursor:pointer; font-size:13px; font-weight:500; }
 .btn:hover:not(:disabled) { border-color:var(--primary); color:var(--primary); }
 .btn:disabled { opacity:.45; cursor:not-allowed; }
@@ -235,7 +236,9 @@ tbody tr:hover { background:#f7faff; }
 .task-progress.error .task-progress-fill { background:linear-gradient(90deg,#ef6b6b,#d32f2f); }
 .task-msg { font-size:12px; color:var(--muted); }
 .task-error { font-size:12px; color:#c62828; margin-top:6px; word-break:break-all; }
-.task-actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+.task-actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center; }
+.task-txt-pick { display:inline-flex; gap:6px; align-items:center; }
+.task-txt-pick select { padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13px; }
 .task-hint { font-size:12px; color:var(--muted); margin-top:10px; }
 /* Export scope: the note states what a group of buttons covers. */
 .export-block { margin:16px 0 4px; }
@@ -318,3 +321,50 @@ th { font-weight:600; letter-spacing:.02em; }
 .feed-error { padding:12px 14px; border-radius:8px; background:#fff5f5; border:1px solid #f5c6c2; color:var(--danger); font-size:12px; line-height:1.6; }
 @media (prefers-reduced-motion: reduce) { .feed-skeleton .skeleton-tile { animation:none; } }
 @media (max-width:760px) { .feed-head { flex-wrap:wrap; align-items:flex-start; } }
+
+/* ---------- Account health ---------- */
+/* The banner sits above every view: a token that upstream rejects must be
+   visible while browsing, not only after opening the login dialog. */
+.account-banner { display:flex; align-items:center; gap:12px; padding:11px 14px; border-radius:9px;
+  margin:16px 0 0; font-size:13px; line-height:1.6; border:1px solid var(--border); background:var(--soft); }
+.account-banner .account-banner-text { flex:1; }
+.account-banner.hidden { display:none; }
+.account-banner.info { background:#eef4ff; border-color:#c9dbff; color:#1f4fa8; }
+.account-banner.warn { background:#fff8e6; border-color:#f0d79a; color:#7a5a10; }
+.account-banner.bad { background:#fff5f5; border-color:#f5c6c2; color:var(--danger); }
+.account-banner-close { flex:none; }
+.account-head { display:flex; align-items:center; justify-content:space-between; margin:16px 0 8px; font-size:12px; color:var(--muted); }
+.account-item { display:flex; flex-direction:column; gap:5px; padding:9px 0; border-top:1px solid var(--border); font-size:13px; }
+.account-top { display:flex; align-items:center; gap:8px; }
+.account-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.account-badge { font-size:11px; padding:2px 8px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
+.account-badge.ok { color:var(--success); border-color:#bfe6d3; background:#f1fbf6; }
+.account-badge.bad { color:var(--danger); border-color:#f5c6c2; background:#fff5f5; }
+.account-badge.warn { color:#8a6511; border-color:#f0d79a; background:#fff8e6; }
+.account-ops { display:flex; gap:10px; flex-wrap:wrap; }
+.account-error { font-size:11px; color:var(--danger); line-height:1.5; word-break:break-word; }
+.account-summary { margin-top:10px; font-size:12px; color:var(--muted); }
+
+/* ---------- Review feed ---------- */
+.review-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }
+.review-card { display:flex; gap:10px; text-align:left; padding:10px; border:1px solid var(--border);
+  border-radius:10px; background:var(--surface); cursor:pointer; }
+.review-card:disabled { cursor:default; opacity:.7; }
+.review-thumb { width:54px; height:72px; object-fit:cover; border-radius:6px; flex:none; background:var(--soft); }
+.review-body { min-width:0; display:flex; flex-direction:column; gap:3px; }
+.review-head { font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.review-text { margin:0; font-size:12px; line-height:1.55; color:var(--text);
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.review-meta { font-size:11px; color:var(--muted); }
+
+/* ---------- Crawl form ---------- */
+.num-short { min-width:80px !important; width:80px; }
+.crawl-state-row { align-items:center; }
+.crawl-state-row .hint { margin-top:0; }
+
+/* Checkbox filters sit inline with their text; the default column layout in
+   .filters is for labelled inputs, not for a single checkbox. */
+.filters label.checkbox { flex-direction:row; align-items:center; gap:6px; font-size:13px; color:var(--text); }
+.filters label.checkbox input { min-width:0; width:auto; margin:0; }
+.filters .grow { flex:1 1 220px; }
+.filters .grow input { min-width:0; width:100%; }

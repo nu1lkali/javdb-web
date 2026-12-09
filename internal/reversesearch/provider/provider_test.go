@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/image"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/image"
 	"io"
 	"net/http"
 	"net/http/httptest"

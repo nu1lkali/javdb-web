@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/session"
 )
 
 var testJPEG = []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x01, 0x02}

@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
 )
 
 // Path 返回 ~/.javdb-cli/tags-{zone}.json。

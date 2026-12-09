@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/sdk"
 )
 
 // TestExecuteResolvesQueriesAndMeta 用本地 httptest 覆盖 Execute 的解析、查询与 metadata 主路径。

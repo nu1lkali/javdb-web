@@ -6,7 +6,7 @@ import (
 	"runtime/debug"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/buildinfo"
+	"github.com/nu1lkali/javdb-web/internal/buildinfo"
 )
 
 func TestDetectInstallSourceTreatsDevelopmentAsNonUpdatable(t *testing.T) {
@@ -62,7 +62,7 @@ func TestDetectInstallSourceRecognizesGoInstall(t *testing.T) {
 		evalSymlinks: func(path string) (string, error) { return path, nil },
 		readFile:     os.ReadFile,
 		readBuildInfo: func() (*debug.BuildInfo, bool) {
-			return &debug.BuildInfo{Main: debug.Module{Path: "github.com/FlanChanXwO/javdb-cli"}}, true
+			return &debug.BuildInfo{Main: debug.Module{Path: "github.com/nu1lkali/javdb-web"}}, true
 		},
 		getenv: func(key string) string {
 			if key == "GOBIN" {

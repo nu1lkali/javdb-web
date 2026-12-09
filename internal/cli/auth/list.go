@@ -6,10 +6,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/session/authstore"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/session/authstore"
 )
 
 // NewList builds the auth list command.

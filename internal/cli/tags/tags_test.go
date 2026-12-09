@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	storagetags "github.com/FlanChanXwO/javdb-cli/internal/storage/tags"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	storagetags "github.com/nu1lkali/javdb-web/internal/storage/tags"
 )
 
 func TestNewHelpListsFlags(t *testing.T) {

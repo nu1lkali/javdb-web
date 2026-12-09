@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/codec"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/codec"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 // AuthEndpoint 提供登录、启动信息和用户身份解析 capability。

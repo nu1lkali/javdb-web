@@ -3,8 +3,8 @@ package update
 import (
 	"context"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/buildinfo"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/model"
+	"github.com/nu1lkali/javdb-web/internal/buildinfo"
+	"github.com/nu1lkali/javdb-web/internal/update/model"
 )
 
 // SourceDetector determines which installer owns the currently running binary.

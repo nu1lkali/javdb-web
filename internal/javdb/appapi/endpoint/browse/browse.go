@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/codec"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/tags"
+	"github.com/nu1lkali/javdb-web/internal/common/scalar"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/codec"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/storage/tags"
 )
 
 // BrowseEndpoint 提供 tag 分类浏览、taxonomy 与 tag 解析 capability。

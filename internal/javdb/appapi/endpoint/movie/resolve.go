@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/common/scalar"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 // ResolveNumber finds the internal movie id for a printed number.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
 )
 
 // AutoHostOptions 配置显式自动线路选择。PreferredHost 是调用方提供的待验证候选

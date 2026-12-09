@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/tools/internal/verificationpolicy"
+	"github.com/nu1lkali/javdb-web/tools/internal/verificationpolicy"
 )
 
 const (

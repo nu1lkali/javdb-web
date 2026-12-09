@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/github"
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/model"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/github"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/model"
 )
 
 func writeReleaseNote(t *testing.T, root, name, body string) {
@@ -25,8 +25,8 @@ func TestSyncHistoryDryRunAndApplyPreservesAssets(t *testing.T) {
 	t.Parallel()
 
 	directory := t.TempDir()
-	writeReleaseNote(t, directory, "en.md", "# v1.1.0 — 2026-07-30\n\n## Added\n\n- Added one. ([#42](https://github.com/FlanChanXwO/javdb-cli/pull/42))\n\n**Full Changelog**: [v1.0.0...v1.1.0](https://github.com/FlanChanXwO/javdb-cli/compare/v1.0.0...v1.1.0)\n")
-	writeReleaseNote(t, directory, "zh-CN.md", "# v1.1.0 — 2026-07-30\n\n## 新增\n\n- 新增一。([#42](https://github.com/FlanChanXwO/javdb-cli/pull/42))\n\n**完整变更**：[v1.0.0...v1.1.0](https://github.com/FlanChanXwO/javdb-cli/compare/v1.0.0...v1.1.0)\n")
+	writeReleaseNote(t, directory, "en.md", "# v1.1.0 — 2026-07-30\n\n## Added\n\n- Added one. ([#42](https://github.com/nu1lkali/javdb-web/pull/42))\n\n**Full Changelog**: [v1.0.0...v1.1.0](https://github.com/nu1lkali/javdb-web/compare/v1.0.0...v1.1.0)\n")
+	writeReleaseNote(t, directory, "zh-CN.md", "# v1.1.0 — 2026-07-30\n\n## 新增\n\n- 新增一。([#42](https://github.com/nu1lkali/javdb-web/pull/42))\n\n**完整变更**：[v1.0.0...v1.1.0](https://github.com/nu1lkali/javdb-web/compare/v1.0.0...v1.1.0)\n")
 	var releaseBody string
 	var patchCount int
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
@@ -69,8 +69,8 @@ func TestSyncHistoryCreatesMissingHistoricalReleaseWithoutAssets(t *testing.T) {
 	t.Parallel()
 
 	directory := t.TempDir()
-	writeReleaseNote(t, directory, "en.md", "# v0.4.0 — 2026-07-18\n\n**Full Changelog**: [v0.3.0...v0.4.0](https://github.com/FlanChanXwO/javdb-cli/compare/v0.3.0...v0.4.0)\n\n<!-- internal:\n  [`abcdef0`](https://github.com/FlanChanXwO/javdb-cli/commit/abcdef0123456789)\n-->\n")
-	writeReleaseNote(t, directory, "zh-CN.md", "# v0.4.0 — 2026-07-18\n\n**完整变更**：[v0.3.0...v0.4.0](https://github.com/FlanChanXwO/javdb-cli/compare/v0.3.0...v0.4.0)\n\n<!-- internal:\n  [`abcdef0`](https://github.com/FlanChanXwO/javdb-cli/commit/abcdef0123456789)\n-->\n")
+	writeReleaseNote(t, directory, "en.md", "# v0.4.0 — 2026-07-18\n\n**Full Changelog**: [v0.3.0...v0.4.0](https://github.com/nu1lkali/javdb-web/compare/v0.3.0...v0.4.0)\n\n<!-- internal:\n  [`abcdef0`](https://github.com/nu1lkali/javdb-web/commit/abcdef0123456789)\n-->\n")
+	writeReleaseNote(t, directory, "zh-CN.md", "# v0.4.0 — 2026-07-18\n\n**完整变更**：[v0.3.0...v0.4.0](https://github.com/nu1lkali/javdb-web/compare/v0.3.0...v0.4.0)\n\n<!-- internal:\n  [`abcdef0`](https://github.com/nu1lkali/javdb-web/commit/abcdef0123456789)\n-->\n")
 	var created model.GitHubReleaseWrite
 	var createdRelease model.GitHubRelease
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {

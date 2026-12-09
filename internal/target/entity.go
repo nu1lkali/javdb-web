@@ -7,8 +7,8 @@ package target
 import (
 	"context"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/display"
-	"github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/display"
+	"github.com/nu1lkali/javdb-web/sdk"
 )
 
 // Options 是实体查询的 flag 投影。

@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/releaseversion"
+	"github.com/nu1lkali/javdb-web/internal/releaseversion"
 )
 
 type sourceTrust struct {

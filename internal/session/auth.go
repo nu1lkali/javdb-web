@@ -7,11 +7,11 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/logging"
-	"github.com/FlanChanXwO/javdb-cli/internal/session/authstore"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/logging"
+	"github.com/nu1lkali/javdb-web/internal/session/authstore"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // Options owns flags and the authentication state of one CLI invocation.

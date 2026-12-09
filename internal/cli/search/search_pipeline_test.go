@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	magnetscmd "github.com/FlanChanXwO/javdb-cli/internal/cli/magnets"
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/record"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
+	magnetscmd "github.com/nu1lkali/javdb-web/internal/cli/magnets"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/record"
+	"github.com/nu1lkali/javdb-web/internal/session"
 )
 
 type failingWriter struct{ err error }

@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/cli"
+	"github.com/nu1lkali/javdb-web/internal/cli"
 )
 
 func main() {

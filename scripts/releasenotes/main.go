@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/audit"
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/document"
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/history"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/audit"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/document"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/history"
 )
 
 func main() {

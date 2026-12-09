@@ -5,9 +5,9 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
-	"github.com/FlanChanXwO/javdb-cli/internal/display"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/common/scalar"
+	"github.com/nu1lkali/javdb-web/internal/display"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
 )
 
 // renderDetail 写出 graph-oriented 详情行（保持 Python parity 的既有文本）。

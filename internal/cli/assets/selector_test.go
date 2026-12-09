@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // selector 契约：支持单个编号、空格/逗号分隔、闭区间，

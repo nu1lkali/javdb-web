@@ -80,7 +80,7 @@ output_parent=$(dirname -- "$output")
 
 commit=${COMMIT:-$(git -C "$repo_root" rev-parse --short HEAD 2>/dev/null || printf '%s' unknown)}
 build_date=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
-module='github.com/FlanChanXwO/javdb-cli/internal/buildinfo'
+module='github.com/nu1lkali/javdb-web/internal/buildinfo'
 ldflags="-s -w -X ${module}.Version=${version} -X ${module}.Commit=${commit} -X ${module}.BuildDate=${build_date}"
 if [ -n "$release_date" ]; then
 	case "$release_date" in

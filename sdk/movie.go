@@ -28,3 +28,15 @@ func (c *Client) ResolveMovieID(ctx context.Context, number string) (string, err
 	_ = ctx
 	return c.api.ResolveMovieID(number)
 }
+
+// DeleteReview 按评论 id 删除当前账号的评论。
+func (c *Client) DeleteReview(ctx context.Context, movieID, reviewID string) (map[string]any, error) {
+	_ = ctx
+	return c.api.DeleteReview(movieID, reviewID)
+}
+
+// LikeReview 切换评论点赞状态：同一调用再执行一次即取消。
+func (c *Client) LikeReview(ctx context.Context, movieID, reviewID string) (map[string]any, error) {
+	_ = ctx
+	return c.api.LikeReview(movieID, reviewID)
+}

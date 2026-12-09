@@ -7,12 +7,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	"github.com/FlanChanXwO/javdb-cli/internal/session/authstore"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/session/authstore"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 func sessionNew(options *session.Options, token string) (*session.Client, error) {
@@ -20,29 +20,6 @@ func sessionNew(options *session.Options, token string) (*session.Client, error)
 }
 
 // ---------- Auth ----------
-
-func (s *Server) handleAuthAccounts(w http.ResponseWriter, r *http.Request) {
-	_, store, err := authstore.Open()
-	if err != nil {
-		writeAPIError(w, err)
-		return
-	}
-	type account struct {
-		UserID    int64  `json:"user_id"`
-		Username  string `json:"username"`
-		IsDefault bool   `json:"is_default"`
-		HasToken  bool   `json:"has_token"`
-	}
-	accounts := make([]account, 0, len(store.Accounts))
-	for _, a := range store.Accounts {
-		accounts = append(accounts, account{
-			UserID: a.UserID, Username: a.Username,
-			IsDefault: a.UserID == store.DefaultUserID, HasToken: a.Token != "",
-		})
-	}
-	// rotation tells the UI how many accounts currently share the public reads.
-	writeJSON(w, http.StatusOK, map[string]any{"accounts": accounts, "rotation": s.pool.Len()})
-}
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {

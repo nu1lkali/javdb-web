@@ -38,9 +38,16 @@ type Task struct {
 	HasTxt    bool   `json:"has_txt"`
 	TxtName   string `json:"txt_name,omitempty"`
 	HasDetail bool   `json:"has_detail"`
+	// QueuePos is the 1-based place in the waiting line for a queued task, and
+	// zero otherwise. It is computed when the list is served, because the line
+	// moves as other tasks finish.
+	QueuePos int `json:"queue_pos,omitempty"`
 
 	Order uint64 `json:"-"` // monotonic creation order, stable for sorting
 	key   string // request key used to make creation idempotent
+	// params keeps the original request so a failed run can be retried without
+	// asking the user to rebuild the form.
+	params map[string]string
 	// account is the user id active when the task was created. Personal-library
 	// exports read that account's data, so a switch must not let the task run
 	// under the new credentials.
@@ -49,8 +56,12 @@ type Task struct {
 	content  []byte
 	txtName  string
 	txtData  []byte
-	detail   *taskDetail
-	cancel   context.CancelFunc
+	// magnetRows keeps every edition a magnet task found. The TXT is built from
+	// it at download time, so asking for another edition does not mean running
+	// the crawl again.
+	magnetRows []magnetExportRow
+	detail     *taskDetail
+	cancel     context.CancelFunc
 }
 
 // taskMaxRetained caps how many finished tasks keep their workbook in memory.
@@ -171,6 +182,16 @@ func (m *taskManager) list() []Task {
 	// Go map iteration order is random; always sort by the monotonic creation
 	// order so the Tasks page never reshuffles on each poll. Newest first.
 	sort.Slice(out, func(i, j int) bool { return out[i].Order > out[j].Order })
+	// Queue positions are derived from the oldest queued task upward, which is
+	// the order they will actually run in (the runner holds one slot).
+	pos := 0
+	for i := len(out) - 1; i >= 0; i-- {
+		if out[i].Status != "queued" {
+			continue
+		}
+		pos++
+		out[i].QueuePos = pos
+	}
 	return out
 }
 
@@ -256,7 +277,22 @@ func (m *taskManager) finish(t *Task, fileName string, content []byte, txtName s
 	m.mu.Unlock()
 }
 
-func (m *taskManager) download(id string, wantTxt bool) ([]byte, string, bool) {
+// finishMagnets stores a magnet run that kept every edition. The plain TXT is
+// deliberately not built here: it is produced on download for whichever
+// edition the user picks, which is the whole point of storing all of them.
+func (m *taskManager) finishMagnets(t *Task, fileName string, content []byte, txtName string, rows []magnetExportRow, d *taskDetail) {
+	m.mu.Lock()
+	t.fileName, t.content = fileName, content
+	t.magnetRows = rows
+	t.txtName, t.txtData = txtName, nil
+	t.detail = d
+	t.HasTxt = len(rows) > 0
+	t.TxtName = txtName
+	t.HasDetail = d != nil
+	m.mu.Unlock()
+}
+
+func (m *taskManager) download(id string, wantTxt bool, prefer string) ([]byte, string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	t, ok := m.tasks[id]
@@ -264,6 +300,19 @@ func (m *taskManager) download(id string, wantTxt bool) ([]byte, string, bool) {
 		return nil, "", false
 	}
 	if wantTxt {
+		// A magnet task keeps every edition, so rebuild the list for the choice
+		// made at download time instead of replaying one baked at crawl time.
+		if len(t.magnetRows) > 0 {
+			links := collectKeptLinks(t.magnetRows, exportNormalizePrefer(prefer))
+			if len(links) == 0 {
+				return nil, "", false
+			}
+			name := t.txtName
+			if name == "" {
+				name = "javdb-magnets.txt"
+			}
+			return []byte(strings.Join(links, "\n") + "\n"), name, true
+		}
 		if len(t.txtData) == 0 {
 			return nil, "", false
 		}
@@ -298,6 +347,68 @@ func (s *Server) handleTaskGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
+// handleTaskRetry re-runs a finished task with the same request. The parameters
+// are kept with the task so a failed crawl can be repeated after fixing the
+// account, without re-entering the whole form.
+func (s *Server) handleTaskRetry(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	t, ok := s.tasks.get(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+	if t.Status == "running" || t.Status == "queued" {
+		writeError(w, http.StatusConflict, "任务仍在执行，无需重试")
+		return
+	}
+	params, ok := s.tasks.paramsOf(id)
+	if !ok || len(params) == 0 {
+		writeError(w, http.StatusConflict, "该任务没有保存参数，无法重试")
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	account := s.client.AccountUserID()
+	nt := &Task{
+		Type: t.Type, Title: t.Title, Status: "queued",
+		Progress: 0, Message: "排队中…", cancel: cancel, account: account,
+		key: taskRequestKey(t.Type, params, account), params: params,
+	}
+	snapshot, existing := s.tasks.addOrGet(nt.key, nt)
+	if existing {
+		cancel()
+		writeJSON(w, http.StatusOK, snapshot)
+		return
+	}
+	s.logf("info", "重试任务：%s", t.Title)
+	go func() {
+		defer cancel()
+		s.runTask(ctx, nt, cloneParams(params))
+	}()
+	writeJSON(w, http.StatusOK, snapshot)
+}
+
+// paramsOf returns a copy of the stored request parameters.
+func (m *taskManager) paramsOf(id string) (map[string]string, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	t, ok := m.tasks[id]
+	if !ok || t.params == nil {
+		return nil, false
+	}
+	return cloneParams(t.params), true
+}
+
+func cloneParams(p map[string]string) map[string]string {
+	if p == nil {
+		return map[string]string{}
+	}
+	out := make(map[string]string, len(p))
+	for k, v := range p {
+		out[k] = v
+	}
+	return out
+}
+
 func (s *Server) handleTaskCancel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	t, ok := s.tasks.get(id)
@@ -316,7 +427,9 @@ func (s *Server) handleTaskDownload(w http.ResponseWriter, r *http.Request) {
 	wantTxt := r.URL.Query().Get("fmt") == "txt"
 	// ?fmt=txt serves the plain magnet list (one link per line) that some users
 	// prefer for bulk offline download; the default stays the Excel workbook.
-	data, name, ok := s.tasks.download(id, wantTxt)
+	// ?prefer picks the edition for that list, so the same task can be exported
+	// as main / subtitled / LTX / all without crawling again.
+	data, name, ok := s.tasks.download(id, wantTxt, r.URL.Query().Get("prefer"))
 	if !ok {
 		msg := "result not ready"
 		if wantTxt {
@@ -395,6 +508,7 @@ func (s *Server) handleTaskCreate(w http.ResponseWriter, r *http.Request) {
 	t := &Task{
 		Type: req.Type, Title: req.Title, Status: "queued",
 		Progress: 0, Message: "排队中…", cancel: cancel, key: key, account: account,
+		params: cloneParams(req.Params),
 	}
 	snapshot, existing := s.tasks.addOrGet(key, t)
 	if existing {
@@ -458,10 +572,22 @@ func (s *Server) runTask(ctx context.Context, t *Task, p map[string]string) {
 	}
 	s.logf("info", "开始执行：%s", t.Title)
 	switch t.Type {
+	case "crawl-magnets":
+		s.runCrawlMagnetsTask(ctx, t, p)
 	case "list-magnets":
-		s.runListMagnetsTask(ctx, t, p)
+		// Legacy task type from the single-source exporter: it is the list
+		// dimension, so it routes into the same collector.
+		if p["dimension"] == "" {
+			p["dimension"] = "list"
+		}
+		s.runCrawlMagnetsTask(ctx, t, p)
+	case "crawl-movies":
+		s.runCrawlAllTask(ctx, t, p)
 	case "list-all":
-		s.runListAllTask(ctx, t, p)
+		if p["dimension"] == "" {
+			p["dimension"] = "list"
+		}
+		s.runCrawlAllTask(ctx, t, p)
 	case "export-all":
 		s.runExportAllTask(ctx, t, p)
 	default:
@@ -469,34 +595,72 @@ func (s *Server) runTask(ctx context.Context, t *Task, p map[string]string) {
 	}
 }
 
-func (s *Server) runListMagnetsTask(ctx context.Context, t *Task, p map[string]string) {
-	s.tasks.update(t, "running", 2, 0, 0, "正在收集清单影片…")
-	// Collect all movies in the list first (reuse recursive collector).
-	items, _, err := s.exportCollectAll(ctx, "list-movies", map[string]string{
-		"id": p["id"], "kind": "list",
-		"delay_min_ms": p["delay_min_ms"], "delay_max_ms": p["delay_max_ms"], "delay_ms": p["delay_ms"],
+// runCrawlMagnetsTask is the general magnet collector. Every dimension ends up
+// here: the dimension registry only decides how the movie list is collected,
+// while paging, de-duplication, incremental filtering, magnet decisions and the
+// workbook all stay in one place.
+func (s *Server) runCrawlMagnetsTask(ctx context.Context, t *Task, p map[string]string) {
+	d, ok := crawlDimensionByID(p["dimension"])
+	if !ok {
+		s.tasks.failTask(t, "未知采集维度: "+p["dimension"], "采集维度无效")
+		return
+	}
+	s.tasks.update(t, "running", 2, 0, 0, "正在解析采集范围…")
+	if err := s.prepareCrawlParams(ctx, d, p); err != nil {
+		s.tasks.failTask(t, err.Error(), "采集范围解析失败")
+		s.logf("error", "采集范围解析失败（%s）：%v", d.ID, err)
+		return
+	}
+	incremental := crawlBoolParam(p, "incremental")
+	delayMin, delayMax := resolveDelayRange(p)
+
+	label := crawlLabel(d, p)
+	s.tasks.update(t, "running", 3, 0, 0, "正在收集："+d.Name)
+	res, err := s.crawlCollect(ctx, d, p, crawlOptions{
+		PageSize:    crawlPageSizeParam(p),
+		MaxPages:    crawlMaxPagesParam(p),
+		DelayMin:    delayMin,
+		DelayMax:    delayMax,
+		Incremental: incremental,
+		Progress: func(pages, fetched, kept int) {
+			if ctx.Err() != nil {
+				return
+			}
+			pct := 3 + pages
+			if pct > 34 {
+				pct = 34
+			}
+			s.tasks.update(t, "running", pct, kept, fetched,
+				fmt.Sprintf("收集 %s：%s", d.Name, crawlPageText(pages, kept)))
+		},
 	})
 	if err != nil {
+		if ctx.Err() != nil {
+			s.tasks.update(t, "canceled", t.Progress, t.Current, t.Total, "已取消")
+			return
+		}
 		s.tasks.failTask(t, err.Error(), "收集失败")
-		s.logf("error", "清单收集失败（%s）：%v", p["id"], err)
+		s.logf("error", "采集失败（%s）：%v", d.ID, err)
 		return
 	}
-	if len(items) == 0 {
-		s.tasks.failTask(t, "清单没有影片", "清单为空")
-		s.logf("warn", "清单 %s 没有影片", p["id"])
+	if len(res.Items) == 0 {
+		s.tasks.update(t, "done", 100, 0, 0, crawlSummaryText(res, "没有可导出的影片"))
+		s.logf("info", "采集完成但无影片：%s", label)
 		return
 	}
-	s.logf("info", "清单 %s 共 %d 部影片，开始抓取磁力", p["id"], len(items))
+	s.logf("info", "采集到 %d 部影片（%s · %s），开始抓取磁力", len(res.Items), d.Name, res.Stopped)
 
-	s.tasks.update(t, "running", 5, 0, len(items), "开始抓取磁力…")
-	delayMin, delayMax := resolveDelayRange(p)
-	prefer := exportNormalizePrefer(p["prefer"])
-	rows, stats := s.runMagnetsExport(ctx, items, prefer, delayMin, delayMax,
+	// The magnet pass runs the slow part; progress is mapped into 35..99 so the
+	// bar never jumps backwards between the two phases. Every edition is kept:
+	// picking one here would force a full re-crawl just to get another, so the
+	// choice moves to the download step.
+	s.tasks.update(t, "running", 35, 0, len(res.Items), "开始抓取磁力…")
+	rows, stats := s.runMagnetsExport(ctx, res.Items, preferAll, d.Name, delayMin, delayMax,
 		func(done, total int) {
 			if ctx.Err() != nil {
 				return
 			}
-			pct := 5 + int(float64(done)/float64(total)*94)
+			pct := 35 + int(float64(done)/float64(total)*64)
 			if pct > 99 {
 				pct = 99
 			}
@@ -509,28 +673,127 @@ func (s *Server) runListMagnetsTask(ctx context.Context, t *Task, p map[string]s
 		s.tasks.update(t, "canceled", t.Progress, t.Current, t.Total, "已取消")
 		return
 	}
+	if stats.AbortReason != "" {
+		s.tasks.failTask(t, stats.AbortReason, "抓取提前停止")
+		return
+	}
 
-	header := []string{"番号", "标题", "发行日期", "磁力数", "最大-名称", "最大-大小", "最大-链接",
-		"中字数", "中字-名称", "中字-大小", "中字-链接", "LTX数", "LTX-名称", "LTX-大小", "LTX-链接", "状态",
-		"保留版本", "保留-链接"}
-	rowsOut := [][]string{header}
+	// Record what this run actually processed so the next incremental run only
+	// sees new movies. It is written only after a full pass, so a canceled run
+	// does not consume its items.
+	added := s.crawlState.mark(d.ID, res.Scope, label, res.Items)
+
+	fileName := "javdb-" + safeTaskName(d.Name) + "-磁力-" + safeTaskName(label) + ".xls"
+	content := buildTaskWorkbook([]taskSheet{{Name: "磁力导出", Rows: magnetTaskRows(rows)}})
+	// The TXT is named now but built on download, because the edition is picked
+	// there. The name still carries the run identity so several exports of the
+	// same task do not overwrite each other by accident.
+	txtName := "javdb-" + safeTaskName(d.Name) + "-磁力-" + safeTaskName(label) + ".txt"
+
+	detail := &taskDetail{
+		Columns: []string{"番号", "标题", "磁力数", "ED2K数", "最大-大小", "版本", "状态"},
+		Rows:    magnetDetailRows(rows),
+		Note:    fmt.Sprintf("来源：%s · %s；增量记录新增 %d 条；全部版本已保存，下载 TXT 时再选版本", d.Name, res.Stopped, added),
+	}
+	s.tasks.finishMagnets(t, fileName, content, txtName, rows, detail)
+
+	note := fmt.Sprintf("完成：%d/%d 成功 · 中字 %d · LTX %d · ED2K %d",
+		stats.Success, stats.Total, stats.WithSub, stats.WithLtx, stats.WithEd2k)
+	note += " · 下载 TXT 时可选择版本"
+	if res.Skipped > 0 {
+		note += fmt.Sprintf(" · 跳过已采集 %d", res.Skipped)
+	}
+	s.tasks.update(t, "done", 100, stats.Total, stats.Total, note)
+	s.logf("info", "任务完成：%s（%s · 全部版本）· 成功 %d/%d · 中字 %d · LTX %d · ED2K %d",
+		t.Title, d.Name, stats.Success, stats.Total, stats.WithSub, stats.WithLtx, stats.WithEd2k)
+}
+
+// runCrawlAllTask exports the movies of a dimension without touching magnets.
+func (s *Server) runCrawlAllTask(ctx context.Context, t *Task, p map[string]string) {
+	d, ok := crawlDimensionByID(p["dimension"])
+	if !ok {
+		s.tasks.failTask(t, "未知采集维度: "+p["dimension"], "采集维度无效")
+		return
+	}
+	s.tasks.update(t, "running", 5, 0, 0, "正在解析采集范围…")
+	if err := s.prepareCrawlParams(ctx, d, p); err != nil {
+		s.tasks.failTask(t, err.Error(), "采集范围解析失败")
+		return
+	}
+	incremental := crawlBoolParam(p, "incremental")
+	delayMin, delayMax := resolveDelayRange(p)
+	res, err := s.crawlCollect(ctx, d, p, crawlOptions{
+		PageSize:    crawlPageSizeParam(p),
+		MaxPages:    crawlMaxPagesParam(p),
+		DelayMin:    delayMin,
+		DelayMax:    delayMax,
+		Incremental: incremental,
+		Progress: func(pages, fetched, kept int) {
+			if ctx.Err() != nil {
+				return
+			}
+			pct := 5 + pages*2
+			if pct > 95 {
+				pct = 95
+			}
+			s.tasks.update(t, "running", pct, kept, fetched,
+				fmt.Sprintf("收集 %s：%s", d.Name, crawlPageText(pages, kept)))
+		},
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			s.tasks.update(t, "canceled", t.Progress, t.Current, t.Total, "已取消")
+			return
+		}
+		s.tasks.failTask(t, err.Error(), "收集失败")
+		return
+	}
+	label := crawlLabel(d, p)
+	added := s.crawlState.mark(d.ID, res.Scope, label, res.Items)
+	rowsOut := crawlTaskRows(res.Items, d.Name)
+	s.tasks.finish(t, "javdb-"+safeTaskName(d.Name)+"-"+safeTaskName(label)+".xls",
+		buildTaskWorkbook(chunkTaskRows(rowsOut, 60000, "影片")), "", nil,
+		crawlDetailPreview(res.Items, d.Name))
+	note := crawlSummaryText(res, fmt.Sprintf("增量记录新增 %d 条", added))
+	s.tasks.update(t, "done", 100, len(res.Items), len(res.Items), note)
+	s.logf("info", "任务完成：%s · %s", t.Title, note)
+}
+
+// magnetTaskRows renders the workbook columns. Order matters: it is the sheet's
+// column order, and the detail view links back to these names.
+func magnetTaskRows(rows []magnetExportRow) [][]string {
+	header := []string{
+		"来源", "番号", "标题", "发行日期", "评分", "时长", "磁力数",
+		"最大-名称", "最大-大小", "最大-链接",
+		"中字数", "中字-名称", "中字-大小", "中字-链接",
+		"LTX数", "LTX-名称", "LTX-大小", "LTX-链接",
+		"ED2K数", "ED2K-名称", "ED2K-大小", "ED2K-链接",
+		"版本", "状态",
+	}
+	out := make([][]string, 0, len(rows)+1)
+	out = append(out, header)
 	for _, r := range rows {
-		rowsOut = append(rowsOut, []string{
-			r.Number, r.Title, r.ReleaseDate, strconv.Itoa(r.MagnetCount),
+		out = append(out, []string{
+			r.Source, r.Number, r.Title, r.ReleaseDate, r.Score, r.Duration, strconv.Itoa(r.MagnetCount),
 			r.MaxTitle, r.MaxSize, r.MaxLink,
 			strconv.Itoa(r.SubCount), r.SubTitle, r.SubSize, r.SubLink,
-			strconv.Itoa(r.LtxCount), r.LtxTitle, r.LtxSize, r.LtxLink, r.Status,
-			r.Kept, r.KeptLink,
+			strconv.Itoa(r.LtxCount), r.LtxTitle, r.LtxSize, r.LtxLink,
+			strconv.Itoa(r.Ed2kCount), r.Ed2kTitle, r.Ed2kSize, r.Ed2kLink,
+			magnetVersionSummary(r), r.Status,
 		})
 	}
-	fileName := "javdb-清单磁力-" + safeTaskName(p["title"]) + ".xls"
-	content := buildTaskWorkbook([]taskSheet{{Name: "磁力导出", Rows: rowsOut}})
+	return out
+}
 
-	// A plain magnet list (one link per line, deduplicated) so the whole set can
-	// be pasted into a netdisk offline-download box in one go.
+// collectKeptLinks builds the plain magnet list for one edition choice. It reads
+// the per-edition columns rather than the "kept" summary, so a task that stored
+// every edition can be exported again under a different choice without touching
+// upstream. ED2K is appended in "all" mode and used as a fallback when a movie
+// has no torrent at all.
+func collectKeptLinks(rows []magnetExportRow, prefer string) []string {
 	links := make([]string, 0, len(rows))
 	seen := map[string]bool{}
-	addLink := func(link string) {
+	add := func(link string) {
 		link = strings.TrimSpace(link)
 		if link == "" || seen[link] {
 			return
@@ -539,67 +802,101 @@ func (s *Server) runListMagnetsTask(ctx context.Context, t *Task, p map[string]s
 		links = append(links, link)
 	}
 	for _, r := range rows {
-		// One version per movie unless the user asked for everything: the point
-		// of choosing an edition is a list you can paste straight into a netdisk
-		// without picking duplicates by hand.
-		if prefer == preferAll {
-			addLink(r.MaxLink)
-			addLink(r.SubLink)
-			addLink(r.LtxLink)
-			continue
+		switch prefer {
+		case preferAll:
+			add(r.MaxLink)
+			add(r.SubLink)
+			add(r.LtxLink)
+		case preferCnsub:
+			if r.SubLink != "" {
+				add(r.SubLink)
+			} else {
+				add(r.MaxLink)
+			}
+		case preferLtx:
+			if r.LtxLink != "" {
+				add(r.LtxLink)
+			} else {
+				add(r.MaxLink)
+			}
+		default: // preferMax
+			add(r.MaxLink)
 		}
-		addLink(r.KeptLink)
+		// ED2K rides a different network, not a different edition: whenever a
+		// movie has one it ships next to whichever torrent was chosen. Dropping
+		// it because a magnet existed would lose the only link that works for
+		// some titles.
+		if r.Ed2kLink != "" {
+			add(r.Ed2kLink)
+		}
 	}
-	var txtName string
-	var txtData []byte
-	if len(links) > 0 {
-		txtData = []byte(strings.Join(links, "\n") + "\n")
-		txtName = "javdb-清单磁力-" + safeTaskName(p["title"]) + ".txt"
-	}
-
-	// Detail view: what was actually picked per movie, for eyeballing a run
-	// before downloading the workbook.
-	detailRows := make([][]string, 0, len(rows))
-	for _, r := range rows {
-		detailRows = append(detailRows, []string{
-			r.Number, r.Title, strconv.Itoa(r.MagnetCount), r.MaxSize, r.MaxLink, r.SubLink, r.LtxLink, r.Kept, r.KeptLink, r.Status,
-		})
-	}
-	detail := &taskDetail{
-		Columns: []string{"番号", "标题", "磁力数", "最大-大小", "最大-链接", "中字-链接", "LTX-链接", "保留版本", "保留-链接", "状态"},
-		Rows:    detailRows,
-	}
-	s.tasks.finish(t, fileName, content, txtName, txtData, detail)
-
-	note := fmt.Sprintf("完成：%d/%d 成功 · 中字 %d · LTX %d", stats.Success, stats.Total, stats.WithSub, stats.WithLtx)
-	if prefer != preferAll && stats.Fallback > 0 {
-		note += fmt.Sprintf(" · %d 部无对应版本已回退主磁力", stats.Fallback)
-	}
-	s.tasks.update(t, "done", 100, stats.Total, stats.Total, note)
-	s.logf("info", "任务完成：%s（保留版本 %s）· 成功 %d/%d · 中字 %d · LTX %d · 回退 %d",
-		t.Title, prefer, stats.Success, stats.Total, stats.WithSub, stats.WithLtx, stats.Fallback)
+	return links
 }
 
-func (s *Server) runListAllTask(ctx context.Context, t *Task, p map[string]string) {
-	s.tasks.update(t, "running", 5, 0, 0, "正在收集清单全部影片…")
-	items, pages, err := s.exportCollectAll(ctx, "list-movies", map[string]string{
-		"id": p["id"], "kind": "list",
-		"delay_min_ms": p["delay_min_ms"], "delay_max_ms": p["delay_max_ms"], "delay_ms": p["delay_ms"],
-	})
-	if err != nil {
-		s.tasks.failTask(t, err.Error(), "收集失败")
-		return
+// magnetVersionSummary lists the editions a movie actually has, so the task
+// detail answers "what can I export?" instead of "what did this run keep?".
+func magnetVersionSummary(r magnetExportRow) string {
+	parts := make([]string, 0, 4)
+	if r.MaxLink != "" {
+		parts = append(parts, "主磁力")
 	}
-	rowsOut, err := taskRowsFromItems(items, true)
-	if err != nil {
-		s.tasks.failTask(t, err.Error(), "生成数据失败")
-		return
+	if r.SubLink != "" {
+		parts = append(parts, "中字")
 	}
-	s.tasks.finish(t, "javdb-清单全部-"+safeTaskName(p["title"])+".xls",
-		buildTaskWorkbook(chunkTaskRows(rowsOut, 60000, "影片")), "", nil,
-		itemDetailPreview(items))
-	s.tasks.update(t, "done", 100, len(items), len(items), fmt.Sprintf("完成：%d 部影片（%d 页）", len(items), pages))
-	s.logf("info", "任务完成：%s · %d 部影片（%d 页）", t.Title, len(items), pages)
+	if r.LtxLink != "" {
+		parts = append(parts, "LTX")
+	}
+	if r.Ed2kLink != "" {
+		parts = append(parts, "ED2K")
+	}
+	if len(parts) == 0 {
+		return "无资源"
+	}
+	return strings.Join(parts, "/")
+}
+
+// magnetDetailRows is the inspectable per-movie table shown in the Tasks page.
+func magnetDetailRows(rows []magnetExportRow) [][]string {
+	out := make([][]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, []string{
+			r.Number, r.Title, strconv.Itoa(r.MagnetCount), strconv.Itoa(r.Ed2kCount),
+			r.MaxSize, magnetVersionSummary(r), r.Status,
+		})
+	}
+	return out
+}
+
+// crawlTaskRows renders the movie-only workbook for a dimension export.
+func crawlTaskRows(items []crawlItem, source string) [][]string {
+	header := []string{"番号", "标题", "ID", "发行日期", "时长", "评分", "磁力数", "来源", "封面"}
+	out := make([][]string, 0, len(items)+1)
+	out = append(out, header)
+	for _, it := range items {
+		out = append(out, []string{
+			it.Number, it.Title, it.ID, it.ReleaseDate, it.Duration,
+			it.Score, strconv.Itoa(it.MagnetsCount), source, it.Cover,
+		})
+	}
+	return out
+}
+
+// crawlDetailPreview bounds the preview so a large run does not bloat memory.
+func crawlDetailPreview(items []crawlItem, source string) *taskDetail {
+	rows := make([][]string, 0, len(items))
+	for i, it := range items {
+		if i >= taskDetailMaxRows {
+			break
+		}
+		rows = append(rows, []string{it.ID, it.Title, it.Number, it.ReleaseDate, source})
+	}
+	d := &taskDetail{Columns: []string{"ID", "标题", "番号", "发行日期", "来源"}, Rows: rows}
+	if len(items) > len(rows) {
+		d.Note = fmt.Sprintf("共 %d 条，仅显示前 %d 条；完整数据请下载 Excel", len(items), len(rows))
+	} else {
+		d.Note = fmt.Sprintf("共 %d 条", len(items))
+	}
+	return d
 }
 
 func (s *Server) runExportAllTask(ctx context.Context, t *Task, p map[string]string) {

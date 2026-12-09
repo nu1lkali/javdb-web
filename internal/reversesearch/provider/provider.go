@@ -27,7 +27,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/image"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/image"
 )
 
 const (

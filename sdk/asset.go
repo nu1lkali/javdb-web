@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/media"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/media"
 )
 
 // 资产类型常量。资产领域只有这两种媒体类型。

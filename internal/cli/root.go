@@ -10,12 +10,12 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/buildinfo"
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/logging"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/model"
+	"github.com/nu1lkali/javdb-web/internal/buildinfo"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/logging"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/update/model"
 )
 
 // New builds the root command with the original persistent flags and command order.

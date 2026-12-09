@@ -5,14 +5,18 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
 
 // logEntry is one line in the live log view.
 type logEntry struct {
-	Seq   uint64 `json:"seq"`
+	Seq uint64 `json:"seq"`
+	// Time carries the full date, not just the clock: a log kept open across
+	// midnight (or compared with a task's created_at) is unreadable otherwise.
 	Time  string `json:"time"`
+	Epoch int64  `json:"epoch"`
 	Level string `json:"level"`
 	Msg   string `json:"msg"`
 }
@@ -39,9 +43,11 @@ func newLogBuffer(max int) *logBuffer {
 func (b *logBuffer) add(level, msg string) {
 	b.mu.Lock()
 	b.seq++
+	now := time.Now()
 	e := logEntry{
 		Seq:   b.seq,
-		Time:  time.Now().Format("15:04:05"),
+		Time:  now.Format("2006-01-02 15:04:05"),
+		Epoch: now.UnixMilli(),
 		Level: level,
 		Msg:   msg,
 	}
@@ -163,5 +169,36 @@ func (s *Server) handleLogsRecent(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 {
 		limit = 300
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"lines": s.logs.recent(limit)})
+	level := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("level")))
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	lines := s.logs.recent(0)
+	out := make([]logEntry, 0, len(lines))
+	for _, e := range lines {
+		if level != "" && level != "all" && e.Level != level {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(e.Msg), q) {
+			continue
+		}
+		out = append(out, e)
+	}
+	if limit < len(out) {
+		out = out[len(out)-limit:]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lines": nonNil(out), "total": len(out)})
+}
+
+// handleLogsClear empties the ring. The UI's "clear" button only hid lines
+// locally, so a reload brought them back; this makes the action real.
+func (s *Server) handleLogsClear(w http.ResponseWriter, r *http.Request) {
+	s.logs.clear()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// clear drops every buffered line. Subscribers keep their own copies; the next
+// reconnect replays an empty backlog.
+func (b *logBuffer) clear() {
+	b.mu.Lock()
+	b.lines = nil
+	b.mu.Unlock()
 }

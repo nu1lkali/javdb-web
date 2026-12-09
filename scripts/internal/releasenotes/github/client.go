@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/scripts/internal/releasenotes/model"
+	"github.com/nu1lkali/javdb-web/scripts/internal/releasenotes/model"
 )
 
 // Client 是 release-note 流程使用的 GitHub HTTP 客户端。

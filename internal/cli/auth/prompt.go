@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
 )
 
 // PromptUsername reads a non-empty username from in (or interactive stdin).

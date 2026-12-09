@@ -50,7 +50,7 @@ WORKDIR /work
 # CI 必须注入触发 release 的不可变 tag 与 tag commit；本地构建可显式传入对应值。
 ARG REVISION
 ARG VERSION
-LABEL org.opencontainers.image.source="https://github.com/FlanChanXwO/javdb-cli"
+LABEL org.opencontainers.image.source="https://github.com/nu1lkali/javdb-web"
 LABEL org.opencontainers.image.revision="${REVISION}"
 LABEL org.opencontainers.image.version="${VERSION}"
 LABEL org.opencontainers.image.licenses="MIT"

@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	storageroute "github.com/FlanChanXwO/javdb-cli/internal/storage/route"
-	"github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	storageroute "github.com/nu1lkali/javdb-web/internal/storage/route"
+	"github.com/nu1lkali/javdb-web/sdk"
 )
 
 // autoHost 是自动选线的可注入依赖集合，便于测试注入 fake cache/selector；不引入可变的

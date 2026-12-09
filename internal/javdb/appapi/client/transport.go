@@ -14,9 +14,9 @@ import (
 
 	http "github.com/bogdanfinn/fhttp"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/protocol/httpx"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/protocol/signature"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/javdb/protocol/httpx"
+	"github.com/nu1lkali/javdb-web/internal/javdb/protocol/signature"
 )
 
 const (
@@ -228,15 +228,20 @@ func (c *Client) doContext(ctx context.Context, method, path string, extra map[s
 		}
 
 		switch method {
-		case http.MethodGet, http.MethodDelete:
+		case http.MethodGet, http.MethodDelete, http.MethodPatch:
 			full := u
 			if enc := params.Encode(); enc != "" {
 				full = u + "?" + enc
 			}
-			if method == http.MethodGet {
+			switch method {
+			case http.MethodGet:
 				resp, err = c.http.GetWithContext(ctx, full, hm)
-			} else {
+			case http.MethodDelete:
 				resp, err = c.http.DeleteWithContext(ctx, full, hm)
+			default:
+				// PATCH carries its payload in the query string, matching the
+				// upstream rename endpoint.
+				resp, err = c.http.DoFormWithContext(ctx, http.MethodPatch, full, nil, hm)
 			}
 		default: // POST form
 			resp, err = c.http.PostFormWithContext(ctx, u, params, hm)
@@ -253,30 +258,68 @@ func (c *Client) doContext(ctx context.Context, method, path string, extra map[s
 			}
 			return nil, err
 		}
-		body, err := httpx.ReadAll(resp)
-		if err != nil {
-			return nil, err
-		}
-		if resp.StatusCode >= 400 {
-			return nil, fmt.Errorf("http %d: %s", resp.StatusCode, truncate(string(body), 200))
-		}
-		var env envelope
-		if err := json.Unmarshal(body, &env); err != nil {
-			return nil, fmt.Errorf("decode: %w; body=%s", err, truncate(string(body), 200))
-		}
-		if !successTruthy(env.Success) {
-			ae := Error{Action: env.Action, Message: env.Message}
-			if authActions[env.Action] {
-				return nil, &AuthRequired{API: ae}
-			}
-			return nil, &ae
-		}
-		if len(env.Data) == 0 || string(env.Data) == "null" {
-			return json.RawMessage("{}"), nil
-		}
-		return env.Data, nil
+		return c.parseResponse(resp)
 	}
 	return nil, last
+}
+
+// doFormContext sends a form body with a method other than POST. A few write
+// endpoints (batch removal) only accept DELETE with a body, which the query
+// variant above cannot express.
+func (c *Client) doFormContext(ctx context.Context, method, path string, form map[string]string, retries int) (json.RawMessage, error) {
+	var last error
+	for attempt := 0; attempt <= retries; attempt++ {
+		ts := time.Now().Unix()
+		params := c.mergeParams(form)
+		hdrs := c.headers(ts)
+		hm := map[string]string{}
+		for k, vs := range hdrs {
+			if len(vs) > 0 {
+				hm[k] = vs[0]
+			}
+		}
+		resp, err := c.http.DoFormWithContext(ctx, method, c.host+path, params, hm)
+		if err != nil {
+			last = err
+			if attempt < retries {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(time.Duration(attempt+1) * 500 * time.Millisecond):
+				}
+				continue
+			}
+			return nil, err
+		}
+		return c.parseResponse(resp)
+	}
+	return nil, last
+}
+
+// parseResponse unwraps the signed-API envelope shared by every request.
+func (c *Client) parseResponse(resp *http.Response) (json.RawMessage, error) {
+	body, err := httpx.ReadAll(resp)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("http %d: %s", resp.StatusCode, truncate(string(body), 200))
+	}
+	var env envelope
+	if err := json.Unmarshal(body, &env); err != nil {
+		return nil, fmt.Errorf("decode: %w; body=%s", err, truncate(string(body), 200))
+	}
+	if !successTruthy(env.Success) {
+		ae := Error{Action: env.Action, Message: env.Message}
+		if authActions[env.Action] {
+			return nil, &AuthRequired{API: ae}
+		}
+		return nil, &ae
+	}
+	if len(env.Data) == 0 || string(env.Data) == "null" {
+		return json.RawMessage("{}"), nil
+	}
+	return env.Data, nil
 }
 
 func truncate(s string, n int) string {
@@ -323,6 +366,41 @@ func (c *Client) PostFormJSONContext(ctx context.Context, path string, form map[
 // DeleteJSON performs a signed DELETE.
 func (c *Client) DeleteJSON(path string, params map[string]string, dest any) error {
 	return c.DeleteJSONContext(context.Background(), path, params, dest)
+}
+
+// DeleteFormJSON performs a signed DELETE whose payload travels in the body.
+// Batch removal endpoints read their ids from there, not from the query.
+func (c *Client) DeleteFormJSON(path string, form map[string]string, dest any) error {
+	return c.DeleteFormJSONContext(context.Background(), path, form, dest)
+}
+
+// DeleteFormJSONContext performs a signed DELETE body with an explicit context.
+func (c *Client) DeleteFormJSONContext(ctx context.Context, path string, form map[string]string, dest any) error {
+	raw, err := c.doFormContext(ctx, http.MethodDelete, path, form, c.retries)
+	if err != nil {
+		return err
+	}
+	if dest == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, dest)
+}
+
+// PatchJSON performs a signed PATCH whose payload travels in the query string.
+func (c *Client) PatchJSON(path string, params map[string]string, dest any) error {
+	return c.PatchJSONContext(context.Background(), path, params, dest)
+}
+
+// PatchJSONContext performs a signed PATCH with an explicit context.
+func (c *Client) PatchJSONContext(ctx context.Context, path string, params map[string]string, dest any) error {
+	raw, err := c.doContext(ctx, http.MethodPatch, path, params, c.retries)
+	if err != nil {
+		return err
+	}
+	if dest == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, dest)
 }
 
 // DeleteJSONContext performs a signed DELETE with an explicit context.

@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/atomicfile"
+	"github.com/nu1lkali/javdb-web/internal/common/atomicfile"
 )
 
 // FetchContext 是 client 提供给媒体解码器的原始资源读取回调。

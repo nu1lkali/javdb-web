@@ -17,10 +17,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/update/manifest"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/model"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/process"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/release"
+	"github.com/nu1lkali/javdb-web/internal/update/manifest"
+	"github.com/nu1lkali/javdb-web/internal/update/model"
+	"github.com/nu1lkali/javdb-web/internal/update/process"
+	"github.com/nu1lkali/javdb-web/internal/update/release"
 )
 
 const (

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/reversesearch/provider"
+	"github.com/nu1lkali/javdb-web/internal/reversesearch/provider"
 )
 
 // DefaultTTL 是缓存条目默认有效期（30 天）。

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/sdk"
 )
 
 var testJPEG = []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x01}

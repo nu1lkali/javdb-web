@@ -3,7 +3,7 @@ package model
 import (
 	"encoding/json"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/codec"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/codec"
 )
 
 // SearchResult 是 /api/v2/search 的宽松 data payload。

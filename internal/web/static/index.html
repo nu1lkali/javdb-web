@@ -17,6 +17,7 @@
     </div>
     <nav class="main-nav">
       <button class="nav-btn active" data-view="search">搜索</button>
+      <button class="nav-btn" data-view="catalog">目录</button>
       <button class="nav-btn" data-view="discover">发现</button>
       <button class="nav-btn" data-view="library">我的库</button>
       <button class="nav-btn" data-view="rankings">排行榜</button>
@@ -30,27 +31,96 @@
   </header>
 
   <main class="container">
+    <!-- Account status lives on the main page, not inside the login dialog: a
+         dead token has to be noticeable while the user is browsing, not only
+         after they go looking for it. -->
+    <div id="accountBanner" class="account-banner hidden" role="status"></div>
+
     <!-- SEARCH VIEW -->
     <section id="view-search" class="view active">
       <div class="card search-card">
-        <div class="search-row">
-          <div class="search-input-wrap">
-            <span class="search-icon">⌕</span>
-            <input id="q" type="text" placeholder="输入影片名称或番号，例如 SSIS 或 avere" autocomplete="off">
+        <div class="subtabs">
+          <button class="subtab active" data-searchmode="movie">影片</button>
+          <button class="subtab" data-searchmode="advanced">高级搜索</button>
+          <button class="subtab" data-searchmode="magnet">磁链搜索</button>
+        </div>
+        <div id="searchMovieControls">
+          <div class="search-row">
+            <div class="search-input-wrap">
+              <span class="search-icon">⌕</span>
+              <input id="q" type="text" placeholder="输入影片名称或番号，例如 SSIS 或 avere" autocomplete="off">
+            </div>
+            <button id="searchBtn" class="btn primary">搜索</button>
           </div>
-          <button id="searchBtn" class="btn primary">搜索</button>
+          <div class="filters">
+            <label>类型<select id="type"></select></label>
+            <label>区域<select id="zone"></select></label>
+            <label>排序<select id="sort"></select></label>
+            <label>筛选<select id="filter"></select></label>
+            <label>每页<input id="limit" type="number" min="1" max="200" value="30"></label>
+            <label>页码<input id="page" type="number" min="1" value="1"></label>
+          </div>
+          <div class="filters list-open-row">
+            <label class="grow">清单 ID / 链接<input id="listId" type="text" placeholder="已知清单 ID，或粘贴 https://javdb.com/lists/xxxx" autocomplete="off"></label>
+            <button id="openListBtn" class="btn ghost">打开清单并导出</button>
+          </div>
         </div>
-        <div class="filters">
-          <label>类型<select id="type"></select></label>
-          <label>区域<select id="zone"></select></label>
-          <label>排序<select id="sort"></select></label>
-          <label>筛选<select id="filter"></select></label>
-          <label>每页<input id="limit" type="number" min="1" max="200" value="30"></label>
-          <label>页码<input id="page" type="number" min="1" value="1"></label>
+        <div id="searchAdvancedControls" class="hidden">
+          <div class="filters">
+            <label>类型<select id="advType">
+              <option value="0">有码</option><option value="1">无码</option>
+              <option value="2">欧美</option><option value="3">FC2</option><option value="4">动漫</option>
+            </select></label>
+            <label class="grow">关键词<input id="advQ" type="text" placeholder="可留空，只用下面的条件筛选" autocomplete="off"></label>
+            <label>关键字匹配<select id="advQm">
+              <option value="all">全部包含</option><option value="any">任一包含</option>
+            </select></label>
+            <label>排序<select id="advSort">
+              <option value="relevance">相关度</option><option value="release">发行时间</option>
+            </select></label>
+          </div>
+          <div class="filters">
+            <label>发行起<input id="advReleasedStart" placeholder="2024-01"></label>
+            <label>发行止<input id="advReleasedEnd" placeholder="2024-12"></label>
+            <label>评分下限<input id="advScoreMin" type="number" min="0" max="5" step="0.1" placeholder="0"></label>
+            <label>评分上限<input id="advScoreMax" type="number" min="0" max="5" step="0.1" placeholder="5"></label>
+            <label>每页<input id="advLimit" type="number" min="1" max="100" value="24"></label>
+          </div>
+          <div class="filters">
+            <label>演员 ID<input id="advActorIds" placeholder="逗号分隔多个"></label>
+            <label>片商 ID<input id="advMakerId" placeholder="单个"></label>
+            <label>系列 ID<input id="advSeriesId" placeholder="单个"></label>
+            <label>导演 ID<input id="advDirectorId" placeholder="单个"></label>
+            <label>发行商 ID<input id="advPublisherId" placeholder="单个"></label>
+            <label>标签 ID<input id="advTagIds" placeholder="逗号分隔多个"></label>
+          </div>
+          <div class="filters">
+            <label class="checkbox"><input id="advCanPlay" type="checkbox"> 可播放</label>
+            <label class="checkbox"><input id="advDownloadable" type="checkbox"> 可下载</label>
+            <label class="checkbox"><input id="advCnsub" type="checkbox"> 中文字幕</label>
+            <label class="checkbox"><input id="advSingle" type="checkbox"> 单片</label>
+            <label class="checkbox"><input id="advPreviewImages" type="checkbox"> 有预览图</label>
+            <label class="checkbox"><input id="advPreviewVideo" type="checkbox"> 有预览视频</label>
+            <button id="advBtn" class="btn primary">高级搜索</button>
+          </div>
+          <div class="hint">条件之间是「与」关系。演员、标签可填多个 ID（逗号分隔）；发行商、片商、系列、导演各填一个。留空的字段不会参与筛选。</div>
         </div>
-        <div class="filters list-open-row">
-          <label class="grow">清单 ID / 链接<input id="listId" type="text" placeholder="已知清单 ID，或粘贴 https://javdb.com/lists/xxxx" autocomplete="off"></label>
-          <button id="openListBtn" class="btn ghost">打开清单并导出</button>
+        <div id="searchMagnetControls" class="hidden">
+          <div class="search-row">
+            <div class="search-input-wrap">
+              <span class="search-icon">⌕</span>
+              <input id="magQ" type="text" placeholder="按磁链文件名或番号搜索，例如 SSIS-001" autocomplete="off">
+            </div>
+            <button id="magBtn" class="btn primary">搜索磁链</button>
+          </div>
+          <div class="filters">
+            <label>排序<select id="magSort">
+              <option value="relevance">相关度</option><option value="created">最近创建</option>
+              <option value="files">文件数</option><option value="size">体积</option>
+            </select></label>
+            <label>每页<input id="magLimit" type="number" min="1" max="100" value="24"></label>
+            <span class="hint">磁链搜索直接命中磁力条目，返回的每个结果都带可用链接，可复制后导入网盘。</span>
+          </div>
         </div>
       </div>
       <div id="searchResults" class="results-slot"></div>
@@ -71,6 +141,7 @@
             <option value="western">欧美</option><option value="fc2">FC2</option>
           </select></label>
           <button id="feedRefresh" class="btn ghost">换一批</button>
+          <button id="feedLucky" class="btn ghost">手气不错</button>
           <span class="hint">按发行、评分、热度等维度各取一屏海报，点封面看详情，点「查看更多」进入对应的完整列表。结果缓存 10 分钟，避免反复请求上游。</span>
         </div>
         <div id="browseControls" class="filters hidden">
@@ -130,7 +201,27 @@
     <section id="view-tasks" class="view">
       <div class="card">
         <div class="result-head">
-          <div><h2>导出任务</h2><p class="muted">长任务在后台执行，可实时查看进度并下载结果</p></div>
+          <div><h2>新建采集</h2><p class="muted">选择数据入口，先收集影片再抓取磁力；分页、去重与增量都会自动处理</p></div>
+          <div class="actions">
+            <button id="crawlMagnetsBtn" class="btn primary">采集磁力</button>
+            <button id="crawlMoviesBtn" class="btn ghost">只导出影片</button>
+          </div>
+        </div>
+        <div class="filters">
+          <label>采集维度<select id="crawlDim"></select></label>
+          <label class="checkbox"><input id="crawlIncremental" type="checkbox" checked> 仅采集新增</label>
+          <label class="checkbox"><input id="crawlPagesCap" type="number" min="0" max="500" step="10" value="0" class="num-short"> 页数上限（0 为不限）</label>
+        </div>
+        <div id="crawlParams" class="filters"></div>
+        <div id="crawlHint" class="hint"></div>
+        <div class="filters crawl-state-row">
+          <button id="crawlResetBtn" class="btn ghost small">清空当前范围增量记录</button>
+          <span id="crawlScopeInfo" class="hint"></span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="result-head">
+          <div><h2>导出任务</h2><p class="muted">长任务在后台串行执行，可实时查看进度并下载结果</p></div>
           <div class="actions">
             <button id="refreshTasks" class="btn ghost">刷新</button>
             <button id="clearDoneTasks" class="btn ghost">清除已完成</button>
@@ -139,14 +230,9 @@
         <div class="filters">
           <label>随机间隔下限（秒）<input id="taskDelayMin" type="number" min="4" max="600" step="1" value="4"></label>
           <label>上限（秒）<input id="taskDelayMax" type="number" min="4" max="600" step="1" value="8"></label>
-          <label>磁力保留版本<select id="magnetPrefer">
-            <option value="max">主磁力（最大）</option>
-            <option value="cnsub">中文版</option>
-            <option value="ltx">LTX 版</option>
-            <option value="all">全部版本</option>
-          </select></label>
-          <span class="hint">每次请求在上下限之间随机等待。下限最低 4 秒，填更小的值将按 4 秒执行；上限最高 600 秒，超过按 600 秒执行；上限小于下限时按等于下限处理。<br>磁力保留版本：同一部影片同时有中字版或 LTX 版时，导出只保留选中的那一个；该片没有对应版本时自动回退主磁力，并在「保留版本」列标注。</span>
+          <span id="paceLive" class="hint"></span>
         </div>
+        <div class="hint">每次请求在上下限之间随机等待。修改后立即生效，正在运行的任务下一轮请求就按新间隔执行，不需要取消重跑。下限最低 4 秒，上限最高 600 秒。采集任务会把每部影片的全部磁力版本（主磁力 / 中字 / LTX / ED2K）都保存下来，任务完成后在卡片上选择版本下载 TXT，换版本不用重新采集。</div>
         <div id="taskList" class="task-list"><p class="muted">暂无任务</p></div>
       </div>
     </section>
@@ -155,11 +241,20 @@
     <section id="view-logs" class="view">
       <div class="card">
         <div class="result-head">
-          <div><h2>实时日志</h2><p class="muted">服务端事件实时推送，自动滚动到最新一行</p></div>
+          <div><h2>实时日志</h2><p class="muted">服务端事件实时推送，时间精确到年月日；可按级别与关键词过滤</p></div>
           <div class="actions">
             <button id="logPause" class="btn ghost">暂停滚动</button>
-            <button id="logClear" class="btn ghost">清空显示</button>
+            <button id="logCopy" class="btn ghost">复制</button>
+            <button id="logClear" class="btn ghost">清空</button>
           </div>
+        </div>
+        <div class="filters">
+          <label>级别<select id="logLevel">
+            <option value="">全部</option><option value="info">信息</option>
+            <option value="warn">警告</option><option value="error">错误</option>
+          </select></label>
+          <label class="grow">关键词<input id="logSearch" type="text" placeholder="过滤日志内容，例如 磁力 / 账号"></label>
+          <span id="logCount" class="hint"></span>
         </div>
         <div id="logPanel" class="log-panel"><div class="log-empty">暂无日志</div></div>
       </div>
@@ -199,8 +294,13 @@
         </div>
         <button type="submit" class="btn primary">登录</button>
       </form>
+      <div class="account-head">
+        <span>已保存账号</span>
+        <button id="checkAllAuth" class="btn ghost small">批量检测有效性</button>
+      </div>
       <div id="accountList" class="account-list"></div>
-      <button id="checkAuth" class="btn ghost">检查登录状态</button>
+      <div id="accountSummary" class="account-summary"></div>
+      <button id="checkAuth" class="btn ghost">检测当前账号</button>
     </div>
   </div>
 

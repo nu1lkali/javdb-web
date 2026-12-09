@@ -2,8 +2,8 @@
 package authstore
 
 import (
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/storage/auth"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/storage/auth"
 )
 
 // Open 解析默认认证路径、确保配置目录存在，再打开认证 store。

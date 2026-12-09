@@ -583,7 +583,7 @@ jobs:
             | grep -Fx "$RELEASE_TAG"
           docker image inspect "$IMAGE" \
             --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' \
-            | grep -Fx 'https://github.com/FlanChanXwO/javdb-cli'
+            | grep -Fx 'https://github.com/nu1lkali/javdb-web'
           docker image inspect "$IMAGE" \
             --format '{{ index .Config.Labels "org.opencontainers.image.licenses" }}' \
             | grep -Fx 'MIT'

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // The home feed is a set of independent one-page reads, not a crawl. Each

@@ -3,7 +3,7 @@ package lists
 import (
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 func TestMyListsDefaultSortBy(t *testing.T) {

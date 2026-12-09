@@ -18,8 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/update/archive"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/manifest"
+	"github.com/nu1lkali/javdb-web/internal/update/archive"
+	"github.com/nu1lkali/javdb-web/internal/update/manifest"
 )
 
 // privateKeysEnvironment 是 GitHub release environment secret 的固定名称。

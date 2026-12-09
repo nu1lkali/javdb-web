@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/common/scalar"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/browse"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/search"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/model"
+	"github.com/nu1lkali/javdb-web/internal/common/scalar"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/browse"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/search"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
 )
 
 // EntityMoviesOptions 是 model.EntityMoviesOptions 的 endpoint alias。

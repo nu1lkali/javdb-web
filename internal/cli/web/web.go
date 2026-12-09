@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/environment"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	webserver "github.com/FlanChanXwO/javdb-cli/internal/web"
+	"github.com/nu1lkali/javdb-web/internal/environment"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	webserver "github.com/nu1lkali/javdb-web/internal/web"
 )
 
 const defaultAddr = "127.0.0.1:8765"

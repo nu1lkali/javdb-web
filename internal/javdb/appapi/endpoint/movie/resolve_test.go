@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"testing"
 
-	transport "github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/client"
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/search"
+	transport "github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/search"
 )
 
 func TestMovieEndpointResolveMovieIDUsesSafeSearch(t *testing.T) {

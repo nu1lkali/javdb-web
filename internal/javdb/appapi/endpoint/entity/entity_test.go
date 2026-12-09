@@ -3,7 +3,7 @@ package entity
 import (
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/javdb/appapi/endpoint/browse"
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/endpoint/browse"
 )
 
 func TestSearchTypeListKey(t *testing.T) {

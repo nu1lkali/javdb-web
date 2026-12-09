@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	javdb "github.com/FlanChanXwO/javdb-cli/sdk"
+	javdb "github.com/nu1lkali/javdb-web/sdk"
 )
 
 // movieString 只接受 string：非字符串字段不得 stringify 成

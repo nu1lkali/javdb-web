@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/releaseversion"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/model"
+	"github.com/nu1lkali/javdb-web/internal/releaseversion"
+	"github.com/nu1lkali/javdb-web/internal/update/model"
 )
 
 const (

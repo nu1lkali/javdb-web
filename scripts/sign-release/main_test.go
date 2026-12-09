@@ -16,8 +16,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/update/archive"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/manifest"
+	"github.com/nu1lkali/javdb-web/internal/update/archive"
+	"github.com/nu1lkali/javdb-web/internal/update/manifest"
 )
 
 // TEST-ONLY fixture Ed25519 seeds.

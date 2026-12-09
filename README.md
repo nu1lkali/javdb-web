@@ -1,387 +1,186 @@
-<div align="center">
+# javdb-web
 
-# javdb-cli
+一个独立的、非官方的 JavDB 命令行客户端、Go SDK 与本地 Web 工作台。
 
-**JavDB CLI · Public Go SDK · Agent skill**
+它把同一套上游读取能力包装成三种使用方式：终端命令、可导入的 Go 包、浏览器界面。所有请求都从本机主动发出，不依赖任何第三方中转服务。本项目与 JavDB 及其运营方没有任何关联，也不代表其立场。
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+---
 
-<p><a href="https://github.com/FlanChanXwO/javdb-cli/actions/workflows/ci.yml"><img alt="Quality gate" src="https://github.com/FlanChanXwO/javdb-cli/actions/workflows/ci.yml/badge.svg?event=push"></a> <a href="https://github.com/FlanChanXwO/javdb-cli/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/FlanChanXwO/javdb-cli?style=flat-square"></a> <a href="go.mod"><img alt="Go" src="https://img.shields.io/github/go-mod/go-version/FlanChanXwO/javdb-cli?style=flat-square"></a> <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/FlanChanXwO/javdb-cli?style=flat-square"></a> <img alt="Views" src="https://hits.sh/github.com/FlanChanXwO/javdb-cli.svg?style=flat-square&amp;label=views"></p>
+## 核心功能
 
-[Install](#install) · [Quick start](#60-second-quick-start) · [Interfaces](#choose-your-interface) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md)
+### 命令行
 
-</div>
+- 搜索影片（`javdb search`）、查看详情、评论、磁力资源
+- 浏览站点分类、标签、榜单、TOP250
+- 按演员、系列、片商、发行商、导演等维度查看作品
+- 管理个人想看 / 看过记录与自建清单
+- 图片反向搜索与资源探测
+- 多账号登录、切换与状态检查
 
-`javdb-cli` is an independent, unofficial command-line client and Go SDK for the
-[JavDB](https://javdb.com) App JSON API. It gives people, coding agents, and Go
-applications one consistent capability surface for search, catalog navigation,
-movie details, review pages, selected thumbnail/preview asset writes, magnets, rankings, and
-authenticated user lists. It is not a
-website scraper, does not include MCP, and is not affiliated with, endorsed by,
-or related to JavDB or its operators. Use it only in accordance with JavDB's
-terms and the laws that apply to you.
-
-## Why javdb-cli?
-
-- **CLI and public Go SDK** — the CLI and importable `javdb` package cover search, detail,
-  review pages, selected thumbnail/preview asset writes, tags, browsing, entity
-  filmographies, magnets, rankings, TOP250, collections, authenticated
-  watch/want data, and reverse image search with strict number linking
-  (`javdb search IMAGE`, `javdb cache reverse-search`).
-- **Integrated magnet search** — `javdb search KEYWORD --magnets N` combines movie search,
-  filtering, ranking, and magnet retrieval; text output emits magnet URIs and `--ndjson`
-  emits pipeline envelopes.
-- **Composable pipelines** — most commands accept non-TTY stdin batches;
-  TTY stdout defaults to human-readable text, non-TTY to stable record streams;
-  explicit `--ndjson` emits `javdb.pipeline/v1` envelopes so command output can
-  feed the next command (`javdb search --ndjson | javdb detail`); `--json` keeps
-  legacy aggregate shapes where applicable, while fan-out list and collection
-  results use stable `id`/`ref` fields and raw `data.list`/`data.entity` values.
-  Every fan-out record requires a non-empty stable ID; missing IDs fail explicitly,
-  while a missing display name falls back to the ID in `ref`.
-  The lists/collections fan-out NDJSON shape is an intentional v1 machine-contract
-  migration. Legacy human output and explicit aggregate `--json` retain their
-  existing output shapes; list/entity records without a stable ID fail explicitly.
-- **API client, not a scraper** — commands use the App JSON API with explicit
-  host and proxy selection; failures remain visible rather than becoming
-  fabricated empty results.
-- **Useful agent navigation** — JSON output, stable graph IDs from `detail`,
-  and an included [operator skill](skills/javdb-cli/SKILL.md) support safe,
-  multi-step automation.
-- **Local multi-account credentials** — username/password/token data stays in
-  `~/.javdb-cli/auth.json` with mode `0600` on POSIX platforms; normal command
-  output never prints the JWT.
-- **Deliberate state changes** — watch/want marks, default-account changes,
-  configuration writes, and tag-cache refreshes are explicit CLI operations.
-- **Native release evidence** — macOS, Linux, and Windows on amd64 and arm64
-  are built, packaged, extracted, and smoke-tested by CI.
-
-## Install
-
-### Homebrew (recommended on macOS and Linux)
-
-```bash
-brew install FlanChanXwO/tap/javdb-cli
-```
-
-Upgrade later with:
-
-```bash
-brew update
-brew upgrade javdb-cli
-```
-
-The Formula is updated after a verified release when tap deployment is enabled.
-
-### Go
-
-Go `1.27.3` is the supported toolchain version for source builds and `go install`.
-
-Use an exact published tag:
-
-```bash
-go install github.com/FlanChanXwO/javdb-cli/cmd/javdb@v0.2.0
-```
-
-### Release archive or source build
-
-Download the archive for your platform from
-[GitHub Releases](https://github.com/FlanChanXwO/javdb-cli/releases), verify it
-against the accompanying `checksums.txt`, and place `javdb` (`javdb.exe` on
-Windows) in a directory on your `PATH`.
-
-To build the checkout, install Go `1.27.3` as declared in `go.mod` and run:
-
-```bash
-sh scripts/build.sh
-./build/javdb --version
-```
-
-The release contract covers macOS, Linux, and Windows on amd64 and arm64. See
-the [development guide](docs/maintainers/development.md#构建打包与平台)
-for reproducible target builds and archive contents.
-
-### Docker (GHCR and Docker Hub)
-
-Every stable release also publishes the same multi-architecture image
-(`linux/amd64` and `linux/arm64`) to the GitHub Container Registry and Docker
-Hub. The image runs as a non-root user and keeps local state under
-`/home/javdb/.javdb-cli` (created with private `0700` permissions); mount a named
-volume there to persist login and cache between runs. The default `/work`
-directory is writable by `javdb`, so relative download output paths work without
-additional bind mounts.
-
-```bash
-docker run --rm ghcr.io/flanchanxwo/javdb-cli:v0.2.0 --version
-
-# 挂载命名卷持久化登录状态与缓存；容器内默认工作目录是 /work。
-docker run --rm -v javdb-cli-state:/home/javdb/.javdb-cli \
-  ghcr.io/flanchanxwo/javdb-cli:latest auth login
-docker run --rm -v javdb-cli-state:/home/javdb/.javdb-cli \
-  ghcr.io/flanchanxwo/javdb-cli:latest search ABC-123 --limit 5
-```
-
-Docker Hub images are published for stable releases created after that channel
-is enabled. For those releases, use `flanchanxwo/javdb-cli` with the same tag.
-
-Both registries publish `latest` for the newest stable release, exact version
-tags (`vX.Y.Z`), and per-architecture tags (`vX.Y.Z-linux-amd64`,
-`vX.Y.Z-linux-arm64`).
-
-### Update
-
-Published installations can check for a newer release and install it with:
-
-```bash
-javdb update --check
-javdb update
-```
-
-`update` detects whether `javdb` is managed by Homebrew, `go install`, or a
-Release archive, then uses that matching channel. Archive updates fetch only the
-current OS/architecture asset, verify its SHA-256 against the same Release's
-`checksums.txt`, validate the downloaded binary's version, and then replace the
-executable. `--check --json` is the machine-readable, no-write form;
-`--prerelease` includes prerelease tags. A Homebrew installation supports stable
-releases only. The existing `--proxy URL` setting also applies to Release checks;
-`update` resolves that proxy independently and ignores JavDB host settings.
-
-### Install with a coding agent
-
-Copy this prompt into Codex, Claude Code, Cursor, or another local coding agent
-with terminal access:
-
-```text
-Install the latest stable javdb-cli from https://github.com/FlanChanXwO/javdb-cli for this machine. Detect the operating system and architecture, download only official GitHub Release assets, require the matching published SHA-256 from checksums.txt before installing, ask before creating or changing any PATH directory, never read or output ~/.javdb-cli/auth.json or credentials, verify with javdb --version, and report the installed version plus every changed file.
-
-Also install the complete skills/javdb-cli/ directory from the same stable release tag into the agent skills directory that I confirm. Do not guess that skills path, do not use the main branch for the skill, and preserve all reference files.
-```
-
-## 60-second quick start
-
-```bash
-# Sign in interactively; the CLI never prints the JWT.
-javdb auth login
-javdb auth check --json
-
-# Find a movie and inspect graph IDs for the next navigation step.
-javdb search ABC-123 --limit 5 --json
-javdb detail ABC-123 --json
-javdb comments ABC-123 --page 1 --limit 20 --json
-
-# Browse a tag and request a filtered magnet list (works without login).
-javdb browse --tag 巨乳 --main m --limit 20 --json
-javdb magnets ABC-123 --cnsub --hd --json
-
-# Discover movie media assets, then download exactly what you need.
-javdb assets list ABC-123 --type image 1-4 | javdb assets download -d ./images
-javdb assets list ABC-123 --type video | javdb assets download -o ./preview.mp4
-```
-
-Run `javdb --help` or read the [complete command reference](docs/en/cli-reference.md) for
-all commands, flags, configuration keys, and authentication requirements.
-
-Movie-number targeting is safe and format-tolerant: surrounding whitespace is
-trimmed, matching is case-insensitive, and one unique formatting-equivalent
-number may be accepted. Ambiguous or fuzzy-only results fail instead of
-selecting the first fuzzy result. Use `--id` only for a confirmed internal movie
-ID.
-
-## Choose your interface
-
-### Web UI (local)
-
-A zero-install local web app is bundled with the CLI. It exposes the full
-capability surface in a browser so you never have to memorize commands, and it
-shares the same session, credentials, config, and device identity as the CLI.
-
-```bash
-# Build (Go 1.22+) and start the local server on 127.0.0.1:8766
-go build -o javdb-web ./cmd/javdb
-./javdb-web web --addr 127.0.0.1:8766
-# open http://127.0.0.1:8766
-```
-
-![Web UI poster wall](docs/screenshots/web-poster-wall.png)
-
-What the Web UI adds on top of the CLI:
-
-- **Search → detail → lists → movies, fully linked.** Search results open a
-  detail drawer; related lists, linked entities, related movies, magnets,
-  assets, and comments are all navigable with a back stack — no separate command
-  entry points.
-- **Poster wall / list view.** Responsive poster-grid results with cover thumbnails,
-  switchable to a compact table. `?q=KEYWORD` deep-links directly into a search.
-- **Reliable covers.** JavDB's image CDN obfuscates responses (first byte is an
-  XOR key). The built-in `/api/image` proxy decodes them server-side and serves
-  valid images, so covers and preview galleries always render.
-- **Account management in the browser.** Log in / switch / remove accounts and
-  toggle auto-relogin from the UI. Credentials stay in the CLI's local auth store.
-- **Discovery & library.** Tag browsing, rankings, TOP250, watched / want / recent,
-  and personal lists are all available.
-- **Async export tasks.** Long exports run as background tasks with a live
-  progress bar, cancel, and downloadable Excel results:
-  - recursive "export all" with de-duplicated, merged Excel sheets;
-  - per-list full movie export;
-  - per-list magnet export applying the largest / Chinese-subtitle / LTX rules.
-- **Tunable request pacing with a hard safety floor.** The request window is
-  adjustable in the Tasks page (a random delay between the lower and upper
-  bound) but is clamped server-side to a minimum of 4 s, and interactive requests
-  are spaced as well. Batch tasks run strictly one at a time. This keeps
-  automated activity close to normal human browsing.
-
-### CLI
-
-Use tabular output interactively and `--json` when a command exposes it and an
-agent or script needs stable fields:
-
-```bash
-javdb rankings movies --type fc2 --period week
-javdb rankings movies --period week --json
-javdb actor 山手梨愛 --main m --has-magnets --json
-javdb lists search 巨乳 --zone all --json
-```
-
-Movie and playback rankings accept `censored`, `uncensored`, `western`, or
-`fc2` as their zone selector; ranking periods use `day`, `week`, or `month`.
-
-`search --zone` and `lists search --zone` accept the same five zone names and
-reject invalid values before making a network request. For integrated magnet
-search, `--min-size` is non-negative; zero is valid, including when a unit
-suffix is used.
-
-The global `--proxy URL` and `--host auto|mirror|main|URL` flags affect only that command.
-The default `auto` host reuses the cached route immediately when validation succeeds.
-Only a failed cache validation discovers the startup candidates, selects the fastest
-App API host, and rewrites `~/.javdb-cli/route.json`; a fixed host skips route discovery entirely.
-Use `javdb config get` before relying on persisted settings.
+运行 `javdb --help` 查看全部命令。
 
 ### Go SDK
 
+`github.com/nu1lkali/javdb-web/sdk` 提供与 CLI 一致的能力面：搜索、详情、浏览、实体作品、磁力、榜单、清单、用户信息、图片资源等。所有公开方法都有类型定义与错误处理，可直接嵌入其他 Go 程序。
+
 ```go
-package main
-
-import (
-	"context"
-	"fmt"
-
-	"github.com/FlanChanXwO/javdb-cli/sdk"
-)
-
-func main() {
-	c, err := javdb.New(javdb.WithHost(javdb.HostMirror))
-	if err != nil {
-		panic(err)
-	}
-
-	res, err := c.Search(context.Background(), "ABC-123", javdb.SearchOptions{Limit: 5})
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(len(res.Movies()))
-}
+import javdb "github.com/nu1lkali/javdb-web/sdk"
 ```
 
-Import `github.com/FlanChanXwO/javdb-cli/sdk`; it declares `package javdb`, so
-examples continue to use `javdb`. The [SDK guide](docs/en/sdk.md) documents public
-models, client options, and caller responsibilities.
-
-### Agent skill
-
-The repository ships [skills/javdb-cli](skills/javdb-cli/SKILL.md), a dedicated
-operator skill for coding agents. It defines credential handling, confirmation
-boundaries, command-scoped flags, JSON/error handling, and search-to-detail
-navigation. Load it only for explicit JavDB work, and verify each command's
-flags with `javdb <command> --help`.
-
-### Install the javdb-cli Skill from ClawHub
-
-Agents using ClawHub can install the published [`javdb-cli` Skill](https://clawhub.ai/flanchanxwo/skills/javdb-cli)
-with `clawhub install javdb-cli`; pin the installed skill to the matching
-published release version, currently `0.8.5`, rather than following an
-unversioned `latest` tag.
-
-## Authentication and credential safety
-
-`javdb auth login` is the recommended setup. It keeps the username, password,
-and session token in the local multi-account store
-`~/.javdb-cli/auth.json` (mode `0600` where POSIX permissions exist). Do not
-commit, print, paste, or upload that file, passwords, or JWTs.
+### 本地 Web 工作台
 
 ```bash
-javdb auth list
-javdb auth use USER_ID
-javdb auth check --json
+javdb web
 ```
 
-`javdb auth check` verifies the default token without printing it. Token expiry
-is surfaced clearly by default. `auto_relogin` is opt-in and uses the saved
-password for one re-login attempt; enable it only when you accept that behavior:
+默认监听 `127.0.0.1:8765`，可用 `--addr` 修改绑定地址。页面包括：
+
+- **发现**：首页海报墙、最近更新、随机推荐、热门评论
+- **浏览 / 榜单 / TOP250**：分类与排行的分页浏览
+- **搜索与详情**：影片检索、详情抽屉、评论与磁力列表
+- **清单与实体**：清单详情、演员 / 系列 / 片商等作品集
+- **采集**：多维度采集（清单、演员影片、最近更新、排行榜、搜索等），支持分页、去重、增量记录与后台任务队列
+- **任务**：长任务实时进度、Excel 报告、TXT 链接导出；磁力版本（主磁力 / 中字 / LTX / 全部）在下载时选择，换版本无需重跑
+- **账号**：多账号轮询、批量检测、有效性区分与状态徽标
+- **日志**：实时事件流，时间精确到年月日
+
+任务采用串行后台执行，避免并发请求触发上游限流。随机间隔可在任务页调整，修改后立即作用于正在运行的任务的下一轮请求。
+
+---
+
+## 安装与运行
+
+### 从源码构建
+
+需要 Go 1.27 或更高版本。
+
+```bash
+git clone https://github.com/nu1lkali/javdb-web.git
+cd javdb-web
+go build -o javdb ./cmd/javdb
+./javdb --help
+```
+
+Windows 下构建产物为 `javdb.exe`。
+
+### 使用脚本
+
+仓库提供 `scripts/build.sh` 等构建辅助脚本，可按需调用。
+
+### 容器
+
+项目根目录包含 `Dockerfile`，可按常规方式构建镜像。
+
+---
+
+## 配置
+
+配置由 `javdb config` 管理，存储在用户配置目录中。查看路径：
+
+```bash
+javdb config path
+```
+
+常用配置项：
+
+| 键 | 说明 |
+| --- | --- |
+| `host` | 自定义上游域名 |
+| `proxy` / `https_proxy` | 代理设置 |
+| `auto_relogin` | 令牌失效时自动重新登录 |
+| `lang` | 输出语言 |
+| `log_level` / `log_format` | 日志级别与格式 |
+| `reverse_search.*` | 图片反向搜索的缓存、重试与超时 |
+| `assets.probe.*` | 资源探测开关与并发度 |
+
+示例：
 
 ```bash
 javdb config set auto_relogin true
+javdb config set proxy http://127.0.0.1:7890
+javdb config get auto_relogin
 ```
 
-All business commands reuse the saved default account. Public queries support
-anonymous access when the upstream route allows it; authentication failures tell
-you to run `javdb auth login`. The opt-in `auto_relogin` setting applies consistently
-to normal and piped commands. `auth check` checks the current token with the server.
-See the [authentication contract](docs/en/cli-reference.md#authentication-and-local-state).
+登录信息单独保存在账号存储中：
 
-Diagnostics use stderr; select JSON with `--log-format json` or adjust verbosity
-with `--log-level debug|info|warning|error`. Help and prompts follow the system
-language (English or Simplified Chinese), separately from the API's `lang` setting.
-TOP250 and personal-list commands require a signed-in default account.
-`mark`/`unmark`, account changes, and `config set`/`unset` modify server or
-local state and should be used deliberately. `javdb assets download` writes
-selected media assets to explicit new local paths and outputs only the final
-path per line. MP4 supports one H.264 track and at most one mono/stereo AAC-LC track;
-see the [media contract](docs/en/cli-reference.md#local-movie-assets) for validation boundaries.
-`javdb assets list` performs best-effort streaming metadata probes after
-filtering and selectors. JSON/NDJSON always expose `type` and `url`, adding
-available image `width`/`height` and preview-video `duration` (integer
-seconds); TTY adds compact `SIZE`/`DURATION` columns. Pipe output remains
-strictly `TYPE<TAB>URL` for `assets download`. Probing is enabled by default
-and uses a bounded worker pool; inspect or disable it with
-`javdb config get/set assets.probe.enabled` and
-`assets.probe.concurrency` (default `4`). A failed individual probe only
-omits metadata, including a media request that times out on its own; cancelling
-or expiring the parent context still fails the call.
-They never download a full movie or magnet target and never replace an existing
-file.
+```bash
+javdb auth login
+javdb auth list
+javdb auth check
+javdb auth use <user_id>
+```
 
-## Documentation
+未登录时公开搜索与磁力读取仍可使用；个人清单、观看记录等功能需要先登录。
 
-| Guide | Use it for |
-| --- | --- |
-| [CLI reference](docs/en/cli-reference.md) | Commands, flags, authentication, configuration, and common workflows |
-| [Agent operator skill](skills/javdb-cli/SKILL.md) | Safe agent routing, secrets, writes, discovery, and errors |
-| [Go SDK](docs/en/sdk.md) | Public client, models, and options |
-| [Architecture (Simplified Chinese)](docs/maintainers/architecture.md) | Package boundaries and runtime flow |
-| [Development (Simplified Chinese)](docs/maintainers/development.md) | Toolchain, tests, platform builds, packaging, and releases |
-| [Documentation map](docs/index.md) | Localized public contracts and maintainer guides |
-| [Contributing](CONTRIBUTING.md) | Local quality gates and contribution rules |
-| [Changelog](changelog/README.md) | Versioned bilingual release notes |
+---
 
-## Contributing
+## 使用方式
 
-Bug reports, documentation fixes, tests, and focused features are welcome.
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request; discuss
-large or compatibility-sensitive changes first.
+### 终端
 
-Thank you to everyone who helps improve javdb-cli.
+```bash
+javdb search "番号或关键词"
+javdb detail <番号>
+javdb magnets <番号>
+javdb rankings movies
+javdb top250
+javdb tags
+javdb collections actors
+javdb want
+javdb web
+```
 
-<a href="https://github.com/FlanChanXwO"><img src="https://avatars.githubusercontent.com/u/104259619?s=96" width="48" height="48" alt="@FlanChanXwO"></a>
-<a href="https://github.com/kanoshiou"><img src="https://avatars.githubusercontent.com/u/73424326?s=96" width="48" height="48" alt="@kanoshiou"></a>
-<a href="https://github.com/LightYear512"><img src="https://avatars.githubusercontent.com/u/24778221?s=96" width="48" height="48" alt="@LightYear512"></a>
+### Web 工作台
 
-[View all contributors](https://github.com/FlanChanXwO/javdb-cli/graphs/contributors)
+启动 `javdb web` 后打开提示的地址。采集任务的一般流程：
 
-## License
+1. 在「任务」页选择采集维度并填写参数
+2. 设置请求随机间隔（修改即时生效）
+3. 提交任务，在「任务」页查看进度
+4. 完成后下载 Excel 报告；需要 TXT 时选择版本再下载
 
-[MIT](LICENSE) © FlanChanXwO
+增量采集记录保存在本地状态文件中，可在「任务」页按当前范围清空。
 
-## Official JavDB App
+### 作为库使用
 
-- **Website:** [javdb.com](https://javdb.com)
-- **App Download:** [GitHub Releases](https://github.com/bdvajstudio/javdb/releases)
+```go
+client := javdb.NewClient()
+res, err := client.Search(ctx, javdb.SearchParams{Keyword: "关键词"})
+if err != nil {
+    return err
+}
+for _, movie := range res.Items {
+    fmt.Println(movie.Number, movie.Title)
+}
+```
+
+---
+
+## 目录结构
+
+```
+cmd/javdb/              CLI 入口
+internal/cli/           Cobra 命令定义
+internal/javdb/appapi/  上游 API 的底层实现（端点、编解码、路由）
+internal/session/       会话、令牌、账号池
+internal/storage/       本地存储
+internal/web/           本地 HTTP 服务、采集引擎、任务系统、前端静态资源
+sdk/                    公开 Go SDK
+docs/                   使用与开发文档
+scripts/                构建与辅助脚本
+build/ ci/ tools/       发布与检查工具
+```
+
+---
+
+## 数据来源
+
+所有影片信息、图片与磁力资源均来自 JavDB 公开可访问的页面与接口，由本机程序按需读取。项目不缓存或分发上游内容，不提供任何托管服务，也不保证上游数据的完整性、准确性或持续可用性。
+
+使用本项目时请遵守所在地区的法律法规以及 JavDB 的服务条款。请勿用于任何侵犯版权或违反适用法律的场景。
+
+---
+
+## 免责声明
+
+本项目是个人学习与工具集成用途的非官方实现，与 JavDB 及其运营方无隶属、授权或背书关系。项目按「现状」提供，不附带任何明示或暗示的保证；因使用本项目产生的任何后果由使用者自行承担。

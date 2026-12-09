@@ -4,16 +4,16 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/FlanChanXwO/javdb-cli/internal/buildinfo"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/paths"
-	"github.com/FlanChanXwO/javdb-cli/internal/config/settings"
-	"github.com/FlanChanXwO/javdb-cli/internal/i18n"
-	"github.com/FlanChanXwO/javdb-cli/internal/session"
-	"github.com/FlanChanXwO/javdb-cli/internal/update"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/archive"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/process"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/release"
-	"github.com/FlanChanXwO/javdb-cli/internal/update/source"
+	"github.com/nu1lkali/javdb-web/internal/buildinfo"
+	"github.com/nu1lkali/javdb-web/internal/config/paths"
+	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	"github.com/nu1lkali/javdb-web/internal/i18n"
+	"github.com/nu1lkali/javdb-web/internal/session"
+	"github.com/nu1lkali/javdb-web/internal/update"
+	"github.com/nu1lkali/javdb-web/internal/update/archive"
+	"github.com/nu1lkali/javdb-web/internal/update/process"
+	"github.com/nu1lkali/javdb-web/internal/update/release"
+	"github.com/nu1lkali/javdb-web/internal/update/source"
 )
 
 // resolveProxy 只解析 GitHub Release 流程使用的 proxy（与 JavDB host 无关）。
