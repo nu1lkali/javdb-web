@@ -106,6 +106,14 @@ type LoginResponse struct {
 	Raw         map[string]json.RawMessage `json:"-"`
 }
 
+// LoginCaptcha 是 App 登录图形验证码挑战。Image 为解码后的原始图片字节。
+type LoginCaptcha struct {
+	Type      string
+	Key       string
+	Image     []byte
+	ExpiresIn time.Duration
+}
+
 // Error 表示 App API 返回的服务端错误（success:0）。
 type Error struct {
 	Action  string

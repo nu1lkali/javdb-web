@@ -24,6 +24,7 @@
   const el = {};
   ['q','type','zone','sort','filter','limit','page','health','authBtn','authModal',
    'authStatus','loginForm','loginUser','loginPass','loginUse','accountList','checkAuth',
+   'captchaBox','captchaImg','loginCaptcha','refreshCaptcha','loginSubmit',
    'accountBanner','checkAllAuth','accountSummary',
    'drawer','drawerTitle','drawerBody','backBtn','drawerWide','overlay',
    'searchResults','discoverResults','libraryResults',
@@ -276,7 +277,7 @@
     act.className = 'btn small ' + (tone === 'bad' ? 'primary' : 'ghost');
     act.textContent = action === 'login' ? '去登录' : '立即检测';
     act.addEventListener('click', () => {
-      if (action === 'login') { $('authModal').classList.remove('hidden'); refreshAuth(); syncAutoRelogin(); return; }
+      if (action === 'login') { $('authModal').classList.remove('hidden'); resetLoginCaptcha(); refreshAuth(); syncAutoRelogin(); return; }
       runBatchCheck();
     });
     const close = document.createElement('button');
@@ -971,7 +972,7 @@
     // The image viewer sits on top of everything, so it closes first.
     if (el.imgViewer && !el.imgViewer.classList.contains('hidden')) { closeImageViewer(); return; }
     if (!el.drawer.classList.contains('hidden')) closeViewer();
-    else $('authModal').classList.add('hidden');
+    else { $('authModal').classList.add('hidden'); resetLoginCaptcha(); }
   });
   if (el.imgViewerClose) el.imgViewerClose.addEventListener('click', closeImageViewer);
   if (el.imgViewer) el.imgViewer.addEventListener('click', e => {
@@ -1860,8 +1861,29 @@
       }
     });
   }
-  el.authBtn.addEventListener('click', () => { $('authModal').classList.remove('hidden'); refreshAuth(); syncAutoRelogin(); });
-  $('closeAuth').addEventListener('click', () => $('authModal').classList.add('hidden'));
+  let captchaChallengeId = '';
+  async function fetchLoginCaptcha() {
+    const d = await post('/api/auth/captcha', {});
+    captchaChallengeId = d.challenge_id || '';
+    if (el.captchaImg) el.captchaImg.src = d.image || '';
+    if (el.loginCaptcha) el.loginCaptcha.value = '';
+    if (el.captchaBox) el.captchaBox.classList.remove('hidden');
+    if (el.loginSubmit) el.loginSubmit.textContent = '登录';
+    if (el.loginCaptcha) el.loginCaptcha.focus();
+  }
+  function resetLoginCaptcha() {
+    captchaChallengeId = '';
+    if (el.captchaBox) el.captchaBox.classList.add('hidden');
+    if (el.captchaImg) el.captchaImg.src = '';
+    if (el.loginCaptcha) el.loginCaptcha.value = '';
+    if (el.loginSubmit) el.loginSubmit.textContent = '登录';
+  }
+  el.authBtn.addEventListener('click', () => { $('authModal').classList.remove('hidden'); resetLoginCaptcha(); refreshAuth(); syncAutoRelogin(); });
+  $('closeAuth').addEventListener('click', () => { $('authModal').classList.add('hidden'); resetLoginCaptcha(); });
+  if (el.refreshCaptcha) el.refreshCaptcha.addEventListener('click', async () => {
+    try { await fetchLoginCaptcha(); }
+    catch(err) { toast('获取验证码失败：'+err.message, true); }
+  });
   $('checkAuth').addEventListener('click', async () => {
     try { const d = await api('/api/auth/check'); toast(d.ok?'登录状态有效':('登录状态无效：'+(d.error||'')), !d.ok); }
     catch(e) { toast('检查失败：'+e.message,true); }
@@ -1870,10 +1892,24 @@
   el.loginForm.addEventListener('submit', async e => {
     e.preventDefault();
     try {
-      await post('/api/auth/login', {username:el.loginUser.value, password:el.loginPass.value, use:el.loginUse.checked});
-      toast('登录成功'); el.loginPass.value='';
+      if (!captchaChallengeId || !el.loginCaptcha.value.trim()) {
+        await fetchLoginCaptcha();
+        toast('请输入验证码后登录');
+        return;
+      }
+      await post('/api/auth/login/captcha', {
+        challenge_id: captchaChallengeId,
+        username: el.loginUser.value,
+        password: el.loginPass.value,
+        captcha: el.loginCaptcha.value.trim(),
+        use: el.loginUse.checked,
+      });
+      toast('登录成功'); el.loginPass.value=''; resetLoginCaptcha();
       await refreshAuth(); switchView('library'); loadLibrary('watched');
-    } catch(err) { toast('登录失败：'+err.message,true); }
+    } catch(err) {
+      resetLoginCaptcha();
+      toast('登录失败：'+err.message,true);
+    }
   });
   function renderAccounts() {
     if (!el.accountList) return;

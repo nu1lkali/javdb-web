@@ -42,6 +42,20 @@ func New(options *Options, token string) (*Client, error) {
 	return buildClient(rt, baseURL, token)
 }
 
+// ResolveClient resolves the effective runtime and upstream base URL without
+// building a client. Callers that need several requests bound to one login
+// challenge should reuse this result for every client in the flow.
+func ResolveClient(options *Options) (settings.Runtime, string, error) {
+	return resolveClient(options)
+}
+
+// NewWithRoute builds a client on an already resolved route. It avoids running
+// auto host selection again between fetching and submitting a captcha.
+func NewWithRoute(options *Options, rt settings.Runtime, baseURL, token string) (*Client, error) {
+	_ = options
+	return buildClient(rt, baseURL, token)
+}
+
 // resolveClient 解析运行时（校验 host/proxy、补齐 device UUID）、创建基线配置，并确定
 // baseURL：auto 走 route cache + 公开 SDK selector，固定 host 直接使用 runtime 的 BaseURL。
 func resolveClient(options *Options) (settings.Runtime, string, error) {

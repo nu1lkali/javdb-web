@@ -233,6 +233,9 @@ func (s *Server) relogin(ctx context.Context, username, password string) (string
 	}
 	token, err := c.Login(ctx, username, password)
 	if err != nil {
+		if captchaRequired(err) {
+			return "", fmt.Errorf("服务端要求验证码登录，请在账号弹窗重新登录：%w", err)
+		}
 		return "", err
 	}
 	userID, name, err := c.ResolveUserID(ctx)

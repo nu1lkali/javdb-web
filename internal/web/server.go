@@ -42,6 +42,10 @@ type Server struct {
 	// authMu serializes account-store mutations: auth.json is a read-modify-write
 	// snapshot, so overlapping requests could otherwise drop each other's changes.
 	authMu sync.Mutex
+	// loginChallenges holds short-lived captcha challenges. The upstream key
+	// stays server-side; the browser only receives an opaque challenge id and
+	// the image it needs to display.
+	loginChallenges *loginChallengeStore
 	// checkMu serializes batch account checks. One sweep at a time keeps the
 	// request rate at the intended pace and avoids two sweeps overwriting each
 	// other's per-account results.
@@ -198,6 +202,7 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 		client: client, options: options, tasks: newTaskManager(), logs: newLogBuffer(500),
 		imageClient: newImageClient(client.Proxy()), discover: &discoverCache{},
 		crawlState: newCrawlStateStore(), accountHealth: newAccountHealthStore(),
+		loginChallenges: newLoginChallengeStore(),
 	}
 	s.rebuildPool()
 	if n := s.pool.Len(); n > 1 {
@@ -222,6 +227,8 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	mux.HandleFunc("GET /api/list-movies", s.paced(s.handleListMovies))
 	mux.HandleFunc("GET /api/auth/accounts", s.handleAuthAccounts)
 	mux.HandleFunc("POST /api/auth/login", s.paced(s.handleAuthLogin))
+	mux.HandleFunc("POST /api/auth/captcha", s.paced(s.handleAuthCaptcha))
+	mux.HandleFunc("POST /api/auth/login/captcha", s.paced(s.handleAuthCaptchaLogin))
 	mux.HandleFunc("POST /api/auth/use", s.handleAuthUse)
 	mux.HandleFunc("POST /api/auth/remove", s.handleAuthRemove)
 	mux.HandleFunc("GET /api/auth/check", s.paced(s.handleAuthCheck))
@@ -675,6 +682,10 @@ func writeAPIError(w http.ResponseWriter, err error) {
 	var loginErr *session.LoginError
 	if errors.As(err, &loginErr) {
 		status = http.StatusUnauthorized
+	}
+	if captchaRequired(err) {
+		writeError(w, http.StatusConflict, "服务端要求验证码登录，请重新获取验证码后提交")
+		return
 	}
 	writeError(w, status, fmt.Sprintf("%v", err))
 }

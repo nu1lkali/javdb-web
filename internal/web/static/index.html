@@ -292,7 +292,12 @@
           <label class="checkbox"><input id="loginUse" type="checkbox" checked> 设为默认账号</label>
           <label class="checkbox"><input id="autoRelogin" type="checkbox"> 令牌失效时自动重新登录</label>
         </div>
-        <button type="submit" class="btn primary">登录</button>
+        <div id="captchaBox" class="captcha-box hidden">
+          <img id="captchaImg" alt="登录验证码">
+          <input id="loginCaptcha" type="text" placeholder="验证码" autocomplete="off" maxlength="12">
+          <button id="refreshCaptcha" type="button" class="btn ghost small">换一张</button>
+        </div>
+        <button id="loginSubmit" type="submit" class="btn primary">登录</button>
       </form>
       <div class="account-head">
         <span>已保存账号</span>

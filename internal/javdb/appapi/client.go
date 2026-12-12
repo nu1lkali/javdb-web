@@ -45,6 +45,7 @@ type (
 	BrowseOptions       = model.BrowseOptions
 	EntityMoviesOptions = model.EntityMoviesOptions
 	LoginResponse       = model.LoginResponse
+	LoginCaptcha        = model.LoginCaptcha
 	SearchResult        = model.SearchResult
 	LatestOptions       = feed.LatestOptions
 	Error               = model.Error

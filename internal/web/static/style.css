@@ -216,6 +216,10 @@ tbody tr:hover { background:#f7faff; }
 /* Both login options sit together above the button instead of being split by it. */
 .modal-card .checkbox-group { display:flex; flex-direction:column; gap:8px; margin:2px 0 16px; }
 .modal-card .checkbox-group label { margin-bottom:0; }
+.captcha-box { display:flex; align-items:center; gap:8px; margin:0 0 14px; }
+.captcha-box img { width:110px; height:38px; object-fit:contain; border:1px solid var(--border); border-radius:6px; background:var(--soft); }
+.captcha-box input { flex:1; min-width:0; margin-top:0 !important; }
+.captcha-box .btn { white-space:nowrap; }
 .account-list { margin:16px 0; }
 .account-item { display:flex; align-items:center; justify-content:space-between; padding:9px; border:1px solid var(--border); border-radius:7px; margin-bottom:6px; font-size:13px; }
 .quick-links { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }

@@ -2,11 +2,13 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/url"
 	"strings"
 	"sync"
@@ -354,6 +356,44 @@ func (c *Client) PostFormJSON(path string, form map[string]string, dest any) err
 // PostFormJSONContext performs a signed POST form with an explicit context.
 func (c *Client) PostFormJSONContext(ctx context.Context, path string, form map[string]string, dest any) error {
 	raw, err := c.doContext(ctx, http.MethodPost, path, form, c.retries)
+	if err != nil {
+		return err
+	}
+	if dest == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, dest)
+}
+
+// PostMultipartJSONContext 提交签名 multipart 请求并解析 App envelope。
+// 验证码是一次性凭据，因此这里只发送一次，不复用普通表单请求的重试逻辑。
+func (c *Client) PostMultipartJSONContext(ctx context.Context, path string, form map[string]string, dest any) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for key, values := range c.mergeParams(form) {
+		for _, value := range values {
+			if err := writer.WriteField(key, value); err != nil {
+				return err
+			}
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.host+path, &body)
+	if err != nil {
+		return err
+	}
+	req.Header = c.headers(time.Now().Unix())
+	req.Header.Set("content-type", writer.FormDataContentType())
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	raw, err := c.parseResponse(resp)
 	if err != nil {
 		return err
 	}
