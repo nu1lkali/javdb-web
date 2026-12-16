@@ -515,6 +515,8 @@ func TestStartupProbeLatencyExcludesTransportConstruction(t *testing.T) {
 	const constructionDelay = 200 * time.Millisecond
 	factory := func(opts client.Options) (startupProbeClient, error) {
 		time.Sleep(constructionDelay) // 模拟慢 transport 构造
+		opts.DeviceID = "fixture-device"
+		opts.DeviceSecret = "fixture-device-secret"
 		return client.New(opts)
 	}
 	probe, err := newStartupProbe(SelectorOptions{}, factory)

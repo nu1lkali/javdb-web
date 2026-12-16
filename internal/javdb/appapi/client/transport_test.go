@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nu1lkali/javdb-web/internal/javdb/protocol/signature"
 )
 
 // TestNewRejectsNegativeRetries 验证负重试次数在构造期直接失败，不能进入请求循环。
@@ -51,7 +53,7 @@ func TestGetJSONMapsEnvelopeErrors(t *testing.T) {
 			}))
 			defer server.Close()
 
-			c, err := New(Options{Host: server.URL})
+			c, err := New(Options{Host: server.URL, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +76,7 @@ func TestGetJSONDecodesEnvelopeData(t *testing.T) {
 	}))
 	defer server.Close()
 
-	c, err := New(Options{Host: server.URL})
+	c, err := New(Options{Host: server.URL, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +101,7 @@ func TestGetJSONContextCancellation(t *testing.T) {
 	defer server.Close()
 	defer close(release) // 无论断言结果如何都让 handler 退出，避免测试内 goroutine 悬挂
 
-	c, err := New(Options{Host: server.URL})
+	c, err := New(Options{Host: server.URL, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +134,7 @@ func TestGetJSONContextCancelTearsDownServerRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	c, err := New(Options{Host: server.URL})
+	c, err := New(Options{Host: server.URL, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +168,7 @@ func TestGetJSONContextZeroRetriesSingleRequest(t *testing.T) {
 	server := newClosingServer(&count)
 	defer server.Close()
 
-	c, err := New(Options{Host: server.URL, Retries: &zero})
+	c, err := New(Options{Host: server.URL, Retries: &zero, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +187,7 @@ func TestGetJSONDefaultRetriesUnchanged(t *testing.T) {
 	server := newClosingServer(&count)
 	defer server.Close()
 
-	c, err := New(Options{Host: server.URL})
+	c, err := New(Options{Host: server.URL, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +208,7 @@ func TestGetJSONContextPropagatesEnvelopeError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	c, err := New(Options{Host: server.URL})
+	c, err := New(Options{Host: server.URL, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,4 +230,77 @@ func newClosingServer(count *int32) *httptest.Server {
 		conn, _, _ := hj.Hijack()
 		_ = conn.Close()
 	}))
+}
+
+// TestXJDV2HeadersAndDeviceRegistration 验证首次请求自动登记设备，并在后续业务请求中
+// 携带完整的 X-JD v2 签名头；同时验证登记请求使用公开 AppKey 而非设备凭据。
+func TestXJDV2HeadersAndDeviceRegistration(t *testing.T) {
+	var registerCalls, businessCalls int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v2/devices" {
+			atomic.AddInt32(&registerCalls, 1)
+			for _, h := range []string{"x-jd-key", "x-jd-ts", "x-jd-nonce", "x-jd-sign"} {
+				if r.Header.Get(h) == "" {
+					t.Errorf("register missing header %q", h)
+				}
+			}
+			if r.Header.Get("x-jd-key") != "zgderkluz0" {
+				t.Errorf("register x-jd-key = %q", r.Header.Get("x-jd-key"))
+			}
+			if r.Header.Get("x-jd-device") != "" {
+				t.Errorf("register must not send x-jd-device")
+			}
+			_, _ = w.Write([]byte(`{"success":1,"data":{"device_id":"dev-1","device_secret":"sec-1"}}`))
+			return
+		}
+		atomic.AddInt32(&businessCalls, 1)
+		for _, h := range []string{"x-jd-device", "x-jd-ts", "x-jd-nonce", "x-jd-sign"} {
+			if r.Header.Get(h) == "" {
+				t.Errorf("business missing header %q", h)
+			}
+		}
+		if r.Header.Get("x-jd-device") != "dev-1" {
+			t.Errorf("business x-jd-device = %q, want dev-1", r.Header.Get("x-jd-device"))
+		}
+		if r.Header.Get("x-jd-key") != "" {
+			t.Errorf("business must not send x-jd-key")
+		}
+		if got := r.Header.Get("user-agent"); got != UserAgent {
+			t.Errorf("user-agent = %q, want %q", got, UserAgent)
+		}
+		_, _ = w.Write([]byte(`{"success":1,"data":{"value":"ok"}}`))
+	}))
+	defer server.Close()
+
+	c, err := New(Options{Host: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		var got map[string]string
+		if err := c.GetJSON("/api/test", nil, &got); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := atomic.LoadInt32(&registerCalls); got != 1 {
+		t.Fatalf("register calls = %d, want 1", got)
+	}
+	if got := atomic.LoadInt32(&businessCalls); got != 3 {
+		t.Fatalf("business calls = %d, want 3", got)
+	}
+}
+
+// TestXJDV2SignCoversQueryAndBody 验证签名随 query 与 body 变化，确认待签串覆盖两者。
+func TestXJDV2SignCoversQueryAndBody(t *testing.T) {
+	base := signature.Sign("dev", "secret", "GET", "/api/test", "a=1", nil, 100, "nonce")
+	if same := signature.Sign("dev", "secret", "GET", "/api/test", "a=1", nil, 100, "nonce"); same != base {
+		t.Fatal("sign not deterministic")
+	}
+	if other := signature.Sign("dev", "secret", "GET", "/api/test", "a=2", nil, 100, "nonce"); other == base {
+		t.Fatal("sign did not cover query")
+	}
+	if other := signature.Sign("dev", "secret", "POST", "/api/test", "", []byte("a=1"), 100, "nonce"); other == base {
+		t.Fatal("sign did not cover method/body")
+	}
 }

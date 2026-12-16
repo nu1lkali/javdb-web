@@ -42,7 +42,7 @@ func TestRankingsMoviesQueryMapping(t *testing.T) {
 	}))
 	defer server.Close()
 
-	apiClient, err := client.New(client.Options{Host: server.URL})
+	apiClient, err := client.New(client.Options{Host: server.URL, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatalf("New client: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestRankingsPlaybackQueryMapping(t *testing.T) {
 	}))
 	defer server.Close()
 
-	apiClient, err := client.New(client.Options{Host: server.URL})
+	apiClient, err := client.New(client.Options{Host: server.URL, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatalf("New client: %v", err)
 	}

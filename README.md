@@ -114,6 +114,8 @@ javdb auth use <user_id>
 
 最新 App 登录要求先取图形验证码再提交会话。CLI 与 Web 工作台都已按该流程实现；Web 端验证码 key 只保存在服务端，浏览器只拿到一次性挑战和图片。令牌失效时自动重登仍使用已保存密码；如果服务端明确要求验证码，需要到账号弹窗手动登录一次。
 
+App API 请求使用 X-JD v2 签名（App 1.9.44 / UA `Dart/3.14 (dart:io)`），旧的 `jdsignature` 已被服务端拒绝。客户端首次请求会自动调用 `POST /api/v2/devices` 登记设备，随后用服务端签发的 `device_id` / `device_secret` 对请求签名；凭据保存在 `~/.javdb-cli/device.json`（权限 0600），各请求共享，失效时自动重新登记并重签。验证码登录按表单编码且只提交一次，避免重放已消费的验证码。SDK 默认在内存中保存设备凭据，调用方可通过 `WithDeviceStore` / `WithDeviceCredentials` 注入自己的存储或预置凭据。
+
 ---
 
 ## 使用方式

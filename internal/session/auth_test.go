@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -146,6 +147,11 @@ func TestWithRequiredAuthAutoReloginPersistsToken(t *testing.T) {
 	t.Setenv("JAVDB_AUTO_RELOGIN", "true")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v2/devices" {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"success":true,"data":{"device_id":"fixture-device","device_secret":"fixture-device-secret"}}`)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/sessions" {
 			http.Error(w, "unexpected request", http.StatusInternalServerError)
 			return

@@ -3,8 +3,8 @@ package lists
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -84,7 +84,7 @@ func TestNewTextAndHumanOutputModes(t *testing.T) {
 	if err := file.Commit(store); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/lists" {
 			http.NotFound(w, r)
 			return
@@ -92,7 +92,7 @@ func TestNewTextAndHumanOutputModes(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
 			"lists": []map[string]any{{"id": "list-1", "name": "My List", "movies_count": float64(2), "privacy": "public", "views_count": float64(5)}},
 		}})
-	}))
+	})
 	defer server.Close()
 
 	textStreams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -126,7 +126,7 @@ func TestNewJSONOutputFetchesListsOnceAndPreservesShape(t *testing.T) {
 	if err := file.Commit(store); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/lists" {
 			http.NotFound(w, r)
 			return
@@ -141,7 +141,7 @@ func TestNewJSONOutputFetchesListsOnceAndPreservesShape(t *testing.T) {
 				"current_page": "3",
 			},
 		})
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -174,7 +174,7 @@ func TestNewJSONOutputFetchesListsOnceAndPreservesShape(t *testing.T) {
 func TestNewSearchNDJSONFansOutLists(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v2/search" {
 			http.NotFound(w, r)
 			return
@@ -194,7 +194,7 @@ func TestNewSearchNDJSONFansOutLists(t *testing.T) {
 			"success": true,
 			"data":    map[string]any{"lists": items},
 		})
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("alpha\nbeta\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -234,11 +234,11 @@ func TestNewSearchNDJSONFansOutLists(t *testing.T) {
 
 func TestNewSearchRejectsInvalidZoneBeforeRequest(t *testing.T) {
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		requests++
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{"success":true,"data":{"lists":[]}}`))
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -25,12 +26,12 @@ var testJPEG = []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x01, 0x02}
 // imageSearchFixture 组装反搜 provider 与 JavDB mock，返回 (server, javdb server, cleanup)。
 func imageSearchFixture(t *testing.T) (*httptest.Server, *httptest.Server) {
 	t.Helper()
-	provider := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	provider := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_, _ = writer.Write([]byte(`{"results":[
 			{"video_code":"SSIS-589","best_similarity":95.2,"frames":[{"image_name":"SSIS-589_01-04-53.jpg","similarity":95.2,"timestamp":"01:04:53","thumbnail_url":"https://cdn.example/t.webp"}]},
 			{"video_code":"GHOST-999","best_similarity":10.0,"frames":[]}]}`))
-	}))
-	javdb := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	})
+	javdb := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/api/v2/search":
 			if request.URL.Query().Get("q") == "GHOST-999" {
@@ -45,7 +46,7 @@ func imageSearchFixture(t *testing.T) (*httptest.Server, *httptest.Server) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	return provider, javdb
 }
 
@@ -172,12 +173,12 @@ func TestSearchImageFromStdinMagicDefaultsToText(t *testing.T) {
 // TestSearchImageTextSkipsMovieDetail 验证非 TTY 稳定 ref 路径只解析影片 ID，
 // 不为成功候选追加 MovieDetail 请求。
 func TestSearchImageTextSkipsMovieDetail(t *testing.T) {
-	provider := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	provider := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_, _ = writer.Write([]byte(`{"results":[{"video_code":"SSIS-589","best_similarity":95.2,"frames":[]}]}`))
-	}))
+	})
 	defer provider.Close()
 	var detailRequests atomic.Int64
-	javdbServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	javdbServer := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/api/v2/search":
 			_, _ = writer.Write([]byte(`{"success":true,"data":{"movies":[{"number":"SSIS-589","id":"9DGB5X"}]}}`))
@@ -187,7 +188,7 @@ func TestSearchImageTextSkipsMovieDetail(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer javdbServer.Close()
 	writeReverseSearchConfig(t, provider.URL)
 
@@ -206,12 +207,12 @@ func TestSearchImageTextSkipsMovieDetail(t *testing.T) {
 // TestSearchImageMagnetsEndToEnd 覆盖 provider → 严格 ID 解析 → 磁力请求，
 // 并锁定 text、NDJSON、JSON 三种输出；该快路径不得请求 MovieDetail。
 func TestSearchImageMagnetsEndToEnd(t *testing.T) {
-	provider := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	provider := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_, _ = writer.Write([]byte(`{"results":[{"video_code":"SSIS-589","best_similarity":95.2,"frames":[]}]}`))
-	}))
+	})
 	defer provider.Close()
 	var detailRequests atomic.Int64
-	javdbServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	javdbServer := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/api/v2/search":
 			_, _ = writer.Write([]byte(`{"success":true,"data":{"movies":[{"number":"SSIS-589","id":"9DGB5X"}]}}`))
@@ -223,7 +224,7 @@ func TestSearchImageMagnetsEndToEnd(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer javdbServer.Close()
 	writeReverseSearchConfig(t, provider.URL)
 
@@ -277,10 +278,10 @@ func TestSearchImageMagnetsEndToEnd(t *testing.T) {
 
 func TestSearchImageMagnetsRejectsInvalidMinSizeBeforeUpload(t *testing.T) {
 	var uploads atomic.Int64
-	provider := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	provider := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		uploads.Add(1)
 		_, _ = writer.Write([]byte(`{"results":[]}`))
-	}))
+	})
 	defer provider.Close()
 	writeReverseSearchConfig(t, provider.URL)
 
@@ -295,7 +296,7 @@ func TestSearchImageMagnetsRejectsInvalidMinSizeBeforeUpload(t *testing.T) {
 }
 
 func TestSearchImageMagnetsWorkerContinuesAfterLinkFailures(t *testing.T) {
-	provider := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	provider := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_, _ = writer.Write([]byte(`{"results":[
 			{"video_code":"BAD-001","best_similarity":90},
 			{"video_code":"BAD-002","best_similarity":89},
@@ -303,15 +304,15 @@ func TestSearchImageMagnetsWorkerContinuesAfterLinkFailures(t *testing.T) {
 			{"video_code":"BAD-004","best_similarity":87},
 			{"video_code":"BAD-005","best_similarity":86}
 		]}`))
-	}))
+	})
 	defer provider.Close()
-	javdbServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	javdbServer := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/api/v2/search" {
 			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{"movies": []map[string]any{}}})
 			return
 		}
 		http.NotFound(writer, request)
-	}))
+	})
 	defer javdbServer.Close()
 	writeReverseSearchConfig(t, provider.URL)
 
@@ -367,9 +368,9 @@ func TestSearchTextKeywordStillWorksWithTTYStdin(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_, _ = writer.Write([]byte(`{"success":true,"data":{"movies":[{"number":"SSIS-589","id":"x"}]}}`))
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -393,7 +394,7 @@ func TestSearchImageURLGoesThroughProxy(t *testing.T) {
 	var proxySawRequest atomic.Bool
 	upstream, _ := url.Parse(provider.URL)
 	providerProxy := httputil.NewSingleHostReverseProxy(upstream)
-	proxy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	proxy := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodGet {
 			// 图片 URL 读取必须经代理到达这里。
 			proxySawRequest.Store(true)
@@ -402,7 +403,7 @@ func TestSearchImageURLGoesThroughProxy(t *testing.T) {
 		}
 		// provider 的 multipart POST 也走同一代理，转发给真实 provider。
 		providerProxy.ServeHTTP(writer, request)
-	}))
+	})
 	defer proxy.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})

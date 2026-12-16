@@ -11,7 +11,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/nu1lkali/javdb-web/sdk/device"
 )
+
+func CredentialsForTest() device.Credentials {
+	return device.Credentials{DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"}
+}
 
 func TestMovieAssetShapeContainsOnlyTypeAndURL(t *testing.T) {
 	typeOfAsset := reflect.TypeOf(MovieAsset{})
@@ -169,7 +175,7 @@ func TestClientMovieAssetsReadsDetail(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := New(WithHost(server.URL))
+	client, err := New(WithHost(server.URL), WithDeviceCredentials(CredentialsForTest()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +198,7 @@ func TestClientMovieAssetsPropagatesDetailError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := New(WithHost(server.URL))
+	client, err := New(WithHost(server.URL), WithDeviceCredentials(CredentialsForTest()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +218,7 @@ func TestClientDownloadMovieAssetImageWritesValidatedFile(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := New(WithHost(server.URL))
+	client, err := New(WithHost(server.URL), WithDeviceCredentials(CredentialsForTest()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +253,7 @@ func TestClientDownloadMovieAssetVideoTSDownloadsHLS(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := New(WithHost(server.URL))
+	client, err := New(WithHost(server.URL), WithDeviceCredentials(CredentialsForTest()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +280,7 @@ func TestClientDownloadMovieAssetVideoRejectsUnsupportedFormats(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := New(WithHost(server.URL))
+	client, err := New(WithHost(server.URL), WithDeviceCredentials(CredentialsForTest()))
 	if err != nil {
 		t.Fatal(err)
 	}

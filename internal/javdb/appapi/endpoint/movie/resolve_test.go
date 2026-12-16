@@ -88,7 +88,7 @@ func TestMovieEndpointResolveMovieIDUsesSafeSearch(t *testing.T) {
 
 func newMovieEndpointForTest(t *testing.T, host string) *MovieEndpoint {
 	t.Helper()
-	client, err := transport.New(transport.Options{Host: host})
+	client, err := transport.New(transport.Options{Host: host, DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret"})
 	if err != nil {
 		t.Fatalf("new transport client: %v", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -64,7 +65,7 @@ func newListServer(t *testing.T) (*httptest.Server, *listRequestLog) {
 	}
 	encodedImage := imageBody.Bytes()
 	requests := &listRequestLog{paths: make(map[string]int)}
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		requests.record(request.URL.Path)
 		writer.Header().Set("Content-Type", "application/json")
 		switch {
@@ -85,7 +86,7 @@ func newListServer(t *testing.T) (*httptest.Server, *listRequestLog) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	serverURL = server.URL
 	return server, requests
 }

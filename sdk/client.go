@@ -10,6 +10,7 @@ import (
 	"github.com/nu1lkali/javdb-web/internal/common/proxyutil"
 	"github.com/nu1lkali/javdb-web/internal/config/settings"
 	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
+	sdkdevice "github.com/nu1lkali/javdb-web/sdk/device"
 )
 
 // Host constants.
@@ -38,6 +39,9 @@ type options struct {
 	token         string
 	proxy         string
 	deviceUUID    string
+	deviceStore   sdkdevice.Store
+	deviceID      string
+	deviceSecret  string
 	timeout       time.Duration
 	lang          string
 	reverseSearch ReverseSearchOptions
@@ -61,6 +65,21 @@ func WithProxy(proxy string) Option {
 // WithDeviceUUID sets the app device_uuid public param.
 func WithDeviceUUID(id string) Option {
 	return func(o *options) { o.deviceUUID = id }
+}
+
+// WithDeviceStore configures persistent storage for registered device credentials.
+// Without a store the client registers once and keeps the credentials in memory.
+func WithDeviceStore(store sdkdevice.Store) Option {
+	return func(o *options) { o.deviceStore = store }
+}
+
+// WithDeviceCredentials supplies an already registered device identity and secret.
+// Supplied credentials skip store loading and registration; DeviceExpired still re-registers.
+func WithDeviceCredentials(credentials sdkdevice.Credentials) Option {
+	return func(o *options) {
+		o.deviceID = credentials.DeviceID
+		o.deviceSecret = credentials.DeviceSecret
+	}
 }
 
 // WithTimeout sets request timeout.
@@ -88,12 +107,15 @@ func New(opts ...Option) (*Client, error) {
 		base = u
 	}
 	api, err := appapi.New(appapi.Options{
-		Host:       base,
-		Token:      o.token,
-		DeviceUUID: o.deviceUUID,
-		Proxy:      o.proxy,
-		Timeout:    o.timeout,
-		Lang:       o.lang,
+		Host:         base,
+		Token:        o.token,
+		DeviceUUID:   o.deviceUUID,
+		Proxy:        o.proxy,
+		Timeout:      o.timeout,
+		Lang:         o.lang,
+		DeviceStore:  o.deviceStore,
+		DeviceID:     o.deviceID,
+		DeviceSecret: o.deviceSecret,
 	})
 	if err != nil {
 		return nil, err

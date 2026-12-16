@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nu1lkali/javdb-web/internal/javdb/appapi"
+	sdkdevice "github.com/nu1lkali/javdb-web/sdk/device"
 )
 
 // AutoHostOptions 配置显式自动线路选择。PreferredHost 是调用方提供的待验证候选
@@ -15,6 +16,8 @@ type AutoHostOptions struct {
 	DeviceUUID    string
 	Timeout       time.Duration // 每次 probe 请求的 timeout；零值沿用 transport 默认值。
 	Lang          string
+	// DeviceStore 让所有 probe 共享已登记设备凭据。
+	DeviceStore sdkdevice.Store
 }
 
 // AutoHostResult 是自动选线结果。Latency 是缓存验证成功或全量测速赢家的单次 /startup

@@ -3,8 +3,8 @@ package search
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,11 +44,11 @@ func TestNewRequiresKeyword(t *testing.T) {
 
 func TestSearchRejectsInvalidZoneBeforeRequest(t *testing.T) {
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		requests++
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{"success":true,"data":{"movies":[]}}`))
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -65,11 +65,11 @@ func TestSearchRejectsInvalidZoneBeforeRequest(t *testing.T) {
 
 func TestSearchRejectsInvalidTypeBeforeRequest(t *testing.T) {
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		requests++
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{"success":true,"data":{"movies":[]}}`))
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -120,13 +120,13 @@ func TestExecuteMoviesJSONHasMagnetsFilter(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true,"data":{"movies":[
 			{"number":"SSIS-589","id":"x","title":"T","magnets_count":2},
 			{"number":"ZERO","id":"y","title":"Z","magnets_count":0}
 		]}}`))
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -150,13 +150,13 @@ func TestExecuteMoviesTTYShowsFeatureDuration(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true,"data":{"movies":[
 			{"number":"SSIS-589","id":"9DGB5X","title":"TITLE","release_date":"2022-08-10","duration":130},
 			{"number":"ZERO","id":"x2","title":"NO DURATION"}
 		]}}`))
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -178,12 +178,12 @@ func TestExecuteNamedText(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"success":true,"data":{"actors":[
 			{"id":"9Dqpw","name":"山手梨愛","videos_count":10}
 		]}}`))
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})

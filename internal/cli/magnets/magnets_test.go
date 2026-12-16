@@ -3,8 +3,8 @@ package magnets
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,9 +76,9 @@ func TestNewRejectsInvalidMinSizeBeforeClientSetup(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	server := testdevice.NewServer(func(http.ResponseWriter, *http.Request) {
 		requests++
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -114,7 +114,7 @@ func TestMagnetsNDJSONInputWithIDDirect(t *testing.T) {
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
 	resolved := false
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			resolved = true
@@ -131,7 +131,7 @@ func TestMagnetsNDJSONInputWithIDDirect(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	// NDJSON 信封携带 id → 直接按 ID 请求，不调用 search。
@@ -167,7 +167,7 @@ func TestMagnetsNDJSONInputOutputsMagnetEnvelope(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v4/movies/id-1":
 			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{"movie": map[string]any{"magnets_count": float64(2)}}})
@@ -181,7 +181,7 @@ func TestMagnetsNDJSONInputOutputsMagnetEnvelope(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(
@@ -215,7 +215,7 @@ func TestMagnetsPositionalTextModeOutputsMagnetURIs(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
@@ -230,7 +230,7 @@ func TestMagnetsPositionalTextModeOutputsMagnetURIs(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -259,7 +259,7 @@ func TestMagnetsNonTTYReportsInvalidTokenWithoutAnonymousRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("authorization") != "" {
 			_ = json.NewEncoder(writer).Encode(map[string]any{
 				"success": false, "action": "JWTVerificationError", "message": "expired",
@@ -282,7 +282,7 @@ func TestMagnetsNonTTYReportsInvalidTokenWithoutAnonymousRetry(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -305,7 +305,7 @@ func TestMagnetsPartialFailureContinues(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v4/movies/id-ok":
 			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{"movie": map[string]any{"magnets_count": float64(1)}}})
@@ -318,7 +318,7 @@ func TestMagnetsPartialFailureContinues(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	ndjsonInput := "{\"schema\":\"javdb.pipeline/v1\",\"kind\":\"movie\",\"ref\":\"OK\",\"id\":\"id-ok\"}\n" +

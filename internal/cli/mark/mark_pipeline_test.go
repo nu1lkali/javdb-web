@@ -3,8 +3,8 @@ package mark
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,7 +29,7 @@ func TestMarkBatchPartialFailure(t *testing.T) {
 	if err := file.Commit(store); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/api/v2/search":
 			number := request.URL.Query().Get("q")
@@ -43,7 +43,7 @@ func TestMarkBatchPartialFailure(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("SSIS-589\nGHOST-999\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -80,7 +80,7 @@ func TestMarkWatchedSubmitsWatchedStatus(t *testing.T) {
 	if err := file.Commit(store); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/api/v2/search":
 			number := request.URL.Query().Get("q")
@@ -94,7 +94,7 @@ func TestMarkWatchedSubmitsWatchedStatus(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("SSIS-589\n"), &bytes.Buffer{}, &bytes.Buffer{})

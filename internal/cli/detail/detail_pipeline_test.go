@@ -3,8 +3,8 @@ package detail
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +20,7 @@ func TestDetailNDJSONStdinBatch(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/api/v2/search":
 			number := request.URL.Query().Get("q")
@@ -35,7 +35,7 @@ func TestDetailNDJSONStdinBatch(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	stdin := `{"schema":"javdb.pipeline/v1","kind":"movie","ref":"SSIS-589"}

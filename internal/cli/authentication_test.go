@@ -5,8 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,13 +27,13 @@ func TestAuthenticationBoundary(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"default_user_id":1,"accounts":[{"user_id":1,"token":"fixture-token"}]}`), 0600); err != nil {
 				t.Fatal(err)
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer fixture-token" {
 					fmt.Fprint(w, `{"success":0,"action":"JWTVerificationError","message":"Invalid Signature"}`)
 					return
 				}
 				fmt.Fprint(w, `{"success":1,"data":{"actor":{"id":"1"},"movies":[],"lists":[],"categories":[]}}`)
-			}))
+			})
 			defer server.Close()
 			var out, errOut bytes.Buffer
 			args := append([]string{"--host", server.URL}, command...)
@@ -54,10 +54,10 @@ func TestAuthenticationBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 		var calls atomic.Int32
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 			calls.Add(1)
 			fmt.Fprint(w, `{"success":0,"action":"JWTVerificationError","message":"Invalid Signature"}`)
-		}))
+		})
 		defer server.Close()
 		var out, errOut bytes.Buffer
 		if code := Run([]string{"--host", server.URL, "auth", "check", "--json"}, strings.NewReader(""), &out, &errOut); code != 1 || calls.Load() != 1 || !strings.Contains(out.String(), `"ok":false`) {
@@ -71,9 +71,9 @@ func TestAnonymousGuidanceAndOrderedBatchDiagnostics(t *testing.T) {
 		t.Run(fmt.Sprintf("%d-bytes", len(input)), func(t *testing.T) {
 			isolateHome(t)
 			t.Setenv("LC_ALL", "C")
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, `{"success":0,"action":"JWTVerificationError","message":"Invalid Signature"}`)
-			}))
+			})
 			defer server.Close()
 			var out, errOut bytes.Buffer
 			args := []string{"--host", server.URL, "--log-format", "json", "search"}

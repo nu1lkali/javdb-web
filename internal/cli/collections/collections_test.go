@@ -3,8 +3,8 @@ package collections
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -43,9 +43,9 @@ func TestNewRejectsInvalidSelectorBeforeClientSetup(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	server := testdevice.NewServer(func(http.ResponseWriter, *http.Request) {
 		requests++
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -70,9 +70,9 @@ func TestNewRejectsInvalidSelectorBatchBeforeClientSetup(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	server := testdevice.NewServer(func(http.ResponseWriter, *http.Request) {
 		requests++
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("actors\ninvalid\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -131,7 +131,7 @@ func TestNewNDJSONFansOutCollectionSelectors(t *testing.T) {
 	if err := file.Commit(store); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		fixture, ok := byPath[r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)
@@ -142,7 +142,7 @@ func TestNewNDJSONFansOutCollectionSelectors(t *testing.T) {
 			items = nil
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{fixture.key: items}})
-	}))
+	})
 	defer server.Close()
 
 	for _, fixture := range fixtures {
@@ -193,7 +193,7 @@ func TestNewLegacyJSONAndHumanOutputRemainAggregate(t *testing.T) {
 		t.Fatalf("commit auth store: %v", err)
 	}
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/users/collected_actors" {
 			http.NotFound(w, r)
 			return
@@ -203,7 +203,7 @@ func TestNewLegacyJSONAndHumanOutputRemainAggregate(t *testing.T) {
 			items = []map[string]any{{"id": "actor-1", "name": "Actor One", "videos_count": 2}, {"id": "actor-2", "name": "Actor Two"}}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"actors": items}})
-	}))
+	})
 	defer server.Close()
 
 	jsonStreams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})

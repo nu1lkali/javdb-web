@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"github.com/nu1lkali/javdb-web/sdk"
 )
 
@@ -28,7 +29,7 @@ func providerServer(t *testing.T, payload string) *httptest.Server {
 // search 按 q 参数大小写不敏感过滤 movies。
 func javdbServer(t *testing.T, movies []map[string]any, details map[string]map[string]any) *httptest.Server {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	return testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.URL.Path == "/api/v2/search":
 			query := strings.ToUpper(request.URL.Query().Get("q"))
@@ -50,7 +51,7 @@ func javdbServer(t *testing.T, movies []map[string]any, details map[string]map[s
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 }
 
 type memoryCache struct {

@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -32,12 +32,12 @@ func TestSearchTextStdinBatchConsumesKeywords(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		keyword := request.URL.Query().Get("q")
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
 			"movies": []map[string]any{{"number": strings.ToUpper(keyword), "id": "id-" + keyword}},
 		}})
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("ssis-589\nhzgd-246\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -60,11 +60,11 @@ func TestSearchPositionalNonTTYUsesStablePipelineRecord(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
 			"movies": []map[string]any{{"number": "SSIS-001", "id": "id-1", "title": "Mock", "duration": float64(130)}},
 		}})
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})
@@ -84,9 +84,9 @@ func TestSearchNDJSONBatchRejectsWrongKind(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{"movies": []map[string]any{}}})
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("{\"schema\":\"javdb.pipeline/v1\",\"kind\":\"actor\",\"ref\":\"x\"}\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -109,14 +109,14 @@ func TestSearchNDJSONFanOutMultipleMovies(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
 			"movies": []map[string]any{
 				{"number": "SSIS-001", "id": "id-1"},
 				{"number": "SSIS-002", "id": "id-2"},
 			},
 		}})
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("SSIS\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -151,14 +151,14 @@ func TestSearchNamedFanOutStableRefs(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
 			"actors": []map[string]any{
 				{"id": "actor-1", "name": "Actor One"},
 				{"id": "actor-2", "name_zht": "Actor Two"},
 			},
 		}})
-	}))
+	})
 	defer server.Close()
 
 	textStreams := environment.NewStreams(strings.NewReader("keyword\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -200,10 +200,10 @@ func TestSearchMagnetsPassesThroughErrorEnvelope(t *testing.T) {
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
 	var requests atomic.Int64
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		requests.Add(1)
 		http.NotFound(writer, request)
-	}))
+	})
 	defer server.Close()
 
 	input := `{"schema":"javdb.pipeline/v1","kind":"error","ref":"ABC-123","data":{"command":"upstream","stage":"resolve","code":"missing","message":"not found"}}` + "\n"
@@ -255,7 +255,7 @@ func TestSearchMagnetsFlagOutputsMagnetURIs(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
@@ -271,7 +271,7 @@ func TestSearchMagnetsFlagOutputsMagnetURIs(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	// 文本模式：输出磁力 URI。
@@ -312,7 +312,7 @@ func TestSearchMagnetsFlagOutputsMagnetURIs(t *testing.T) {
 func TestSearchMagnetsUsesMovieEnvelopeIDDirectly(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	var searchRequests atomic.Int64
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			searchRequests.Add(1)
@@ -324,7 +324,7 @@ func TestSearchMagnetsUsesMovieEnvelopeIDDirectly(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	input := `{"schema":"javdb.pipeline/v1","kind":"movie","ref":"SSIS-001","id":"id-1","data":{"movie":{"number":"SSIS-001","id":"id-1","magnets_count":1}}}` + "\n"
@@ -348,7 +348,7 @@ func TestSearchMagnetsUsesMovieEnvelopeIDDirectly(t *testing.T) {
 
 func TestSearchMagnetsBatchJSONEmitsSourceEnvelopes(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			keyword := request.URL.Query().Get("q")
@@ -362,7 +362,7 @@ func TestSearchMagnetsBatchJSONEmitsSourceEnvelopes(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("alpha\nbeta\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -396,7 +396,7 @@ func TestSearchMagnetsJSONPartialFailureReturnsError(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
@@ -412,7 +412,7 @@ func TestSearchMagnetsJSONPartialFailureReturnsError(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("SSIS\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -438,7 +438,7 @@ func TestSearchMagnetsJSONPartialFailureReturnsError(t *testing.T) {
 
 func TestSearchMagnetsWorkerContinuesAfterAllInitialFailures(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			movies := make([]map[string]any, 0, 5)
@@ -452,7 +452,7 @@ func TestSearchMagnetsWorkerContinuesAfterAllInitialFailures(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader("SSIS\n"), &bytes.Buffer{}, &bytes.Buffer{})
@@ -496,7 +496,7 @@ func TestSearchMagnetsTextPropagatesWriteErrors(t *testing.T) {
 		{name: "stderr", magnets404: true, errW: failingWriter{err: errors.New("stderr closed")}, want: "stderr closed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 				switch request.URL.Path {
 				case "/api/v2/search":
 					_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
@@ -513,7 +513,7 @@ func TestSearchMagnetsTextPropagatesWriteErrors(t *testing.T) {
 				default:
 					http.NotFound(writer, request)
 				}
-			}))
+			})
 			defer server.Close()
 
 			var out, errOut bytes.Buffer
@@ -560,7 +560,7 @@ func TestSearchPipelineToMagnets(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
@@ -575,7 +575,7 @@ func TestSearchPipelineToMagnets(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	// Step 1: search --ndjson produces movie envelopes with id.
@@ -615,7 +615,7 @@ func TestSearchTextPipelineToMagnets(t *testing.T) {
 	t.Setenv("HOMEDRIVE", filepath.VolumeName(t.TempDir()))
 	t.Setenv("HOMEPATH", strings.TrimPrefix(t.TempDir(), filepath.VolumeName(t.TempDir())))
 	searchQueries := make([]string, 0, 2)
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v2/search":
 			searchQueries = append(searchQueries, request.URL.Query().Get("q"))
@@ -633,7 +633,7 @@ func TestSearchTextPipelineToMagnets(t *testing.T) {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 	defer server.Close()
 
 	// Step 1: 单个位置参数且非 TTY 时仅产生稳定番号，不包含标题或表格列。

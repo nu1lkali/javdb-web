@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/device"
+	sdkdevice "github.com/nu1lkali/javdb-web/sdk/device"
 )
 
 const (
 	// AppVersion 是请求使用的 App 版本字符串。
-	AppVersion = "1.9.28"
+	AppVersion = "1.9.44"
 	// AppVersionNumber 是请求使用的数值版 App 版本。
-	AppVersionNumber = "10928"
+	AppVersionNumber = "10944"
 	// UserAgent 是 App API 使用的 User-Agent。
-	UserAgent = "Dart/3.4 (dart:io)"
+	UserAgent = "Dart/3.14 (dart:io)"
 
 	// HostMirror 是默认的 JavDB API 镜像地址。
 	HostMirror = "https://jdforrepam.com"
@@ -60,6 +63,13 @@ type Options struct {
 	SystemVersion string
 	DeviceModel   string
 	DeviceName    string
+	// DeviceStore 持久化已登记设备凭据；nil 表示仅在 Client 内存中保留。
+	DeviceStore sdkdevice.Store
+	// DeviceID 与 DeviceSecret 预置已登记设备凭据；非空时跳过 Store 加载和注册。
+	DeviceID     string
+	DeviceSecret string
+	// DeviceManager 让多个短生命周期 transport 共享同一份设备状态；nil 时按 Store 与预置凭据新建。
+	DeviceManager *device.Manager
 }
 
 // SearchOptions 配置 /api/v2/search。

@@ -3,8 +3,8 @@ package watched
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,14 +30,14 @@ func TestWatchedProducerNDJSON(t *testing.T) {
 	if err := file.Commit(store); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "data": map[string]any{
 			"movies": []map[string]any{
 				{"number": "SSIS-589", "id": "id-a"},
 				{"number": "HZGD-246", "id": "id-b"},
 			},
 		}})
-	}))
+	})
 	defer server.Close()
 
 	streams := environment.NewStreams(strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{})

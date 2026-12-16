@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,7 +28,7 @@ var testPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x01")
 
 func downloadServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	return testdevice.NewServer(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case strings.HasSuffix(request.URL.Path, ".jpg"):
 			_, _ = writer.Write(testJPEG)
@@ -40,7 +41,7 @@ func downloadServer(t *testing.T) *httptest.Server {
 		default:
 			http.NotFound(writer, request)
 		}
-	}))
+	})
 }
 
 func runDownload(t *testing.T, stdin string, args ...string) (string, error) {

@@ -3,8 +3,8 @@ package lists
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -17,7 +17,7 @@ func TestNewRelatedNDJSONUsesAuthoritativeMovieIDAndFansOutLists(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	searchRequests := 0
 	relatedRequests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v2/search":
 			searchRequests++
@@ -40,7 +40,7 @@ func TestNewRelatedNDJSONUsesAuthoritativeMovieIDAndFansOutLists(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
+	})
 	defer server.Close()
 
 	input := `{"schema":"javdb.pipeline/v1","kind":"movie","ref":"SSIS-001","id":"movie-1"}` + "\n"

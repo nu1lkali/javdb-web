@@ -3,8 +3,8 @@ package rankings
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -52,7 +52,7 @@ func TestRankingsAuthentication(t *testing.T) {
 						}
 					}
 					var calls atomic.Int32
-					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 						calls.Add(1)
 						if r.Method != http.MethodGet || r.URL.Path != tc.path {
 							t.Errorf("request = %s %s, want GET %s", r.Method, r.URL.Path, tc.path)
@@ -67,7 +67,7 @@ func TestRankingsAuthentication(t *testing.T) {
 							return
 						}
 						_, _ = w.Write([]byte(`{"success":1,"data":` + tc.data + `}`))
-					}))
+					})
 					defer server.Close()
 					var out, errOut bytes.Buffer
 					streams := environment.NewStreams(strings.NewReader(""), &out, &errOut)

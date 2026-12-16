@@ -13,6 +13,7 @@ import (
 
 	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/client"
 	"github.com/nu1lkali/javdb-web/internal/javdb/appapi/model"
+	sdkdevice "github.com/nu1lkali/javdb-web/sdk/device"
 )
 
 // bootstrapHosts 是并发探测的固定入口，顺序即 tie-break 的固定 bootstrap 顺序。
@@ -30,6 +31,8 @@ type SelectorOptions struct {
 	DeviceUUID    string
 	Timeout       time.Duration
 	Lang          string
+	// DeviceStore 让所有 probe 共享已登记设备凭据，避免每次探测各自登记。
+	DeviceStore sdkdevice.Store
 }
 
 // Result 是自动选线结果。Latency 是缓存验证成功或全量测速赢家的单次 /startup 耗时。
@@ -83,12 +86,13 @@ func newStartupProbe(opts SelectorOptions, factory probeTransport) (Probe, error
 	zero := 0
 	return func(ctx context.Context, host string, onRequestStart func()) (time.Duration, map[string]any, error) {
 		t, err := factory(client.Options{
-			Host:       host,
-			Proxy:      opts.Proxy,
-			Timeout:    opts.Timeout,
-			Lang:       opts.Lang,
-			DeviceUUID: deviceUUID,
-			Retries:    &zero,
+			Host:        host,
+			Proxy:       opts.Proxy,
+			Timeout:     opts.Timeout,
+			Lang:        opts.Lang,
+			DeviceUUID:  deviceUUID,
+			DeviceStore: opts.DeviceStore,
+			Retries:     &zero,
 		})
 		if err != nil {
 			return 0, nil, err

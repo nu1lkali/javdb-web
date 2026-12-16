@@ -2,8 +2,8 @@ package target
 
 import (
 	"fmt"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/nu1lkali/javdb-web/sdk"
@@ -12,7 +12,7 @@ import (
 // TestExecuteResolvesQueriesAndMeta 用本地 httptest 覆盖 Execute 的解析、查询与 metadata 主路径。
 func TestExecuteResolvesQueriesAndMeta(t *testing.T) {
 	var moviesPath, detailPath, resolvePath string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/actors/山手":
@@ -28,7 +28,7 @@ func TestExecuteResolvesQueriesAndMeta(t *testing.T) {
 		default:
 			http.Error(w, "not found", http.StatusNotFound)
 		}
-	}))
+	})
 	defer server.Close()
 
 	client, err := javdb.New(javdb.WithHost(server.URL))
@@ -55,7 +55,7 @@ func TestExecuteResolvesQueriesAndMeta(t *testing.T) {
 
 // TestExecuteMetadataDegradesToID 覆盖 EntityDetail 失败时 metadata 降级为 {"id": eid}。
 func TestExecuteMetadataDegradesToID(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/series/name1":
@@ -68,7 +68,7 @@ func TestExecuteMetadataDegradesToID(t *testing.T) {
 		default:
 			http.Error(w, "not found", http.StatusNotFound)
 		}
-	}))
+	})
 	defer server.Close()
 
 	client, err := javdb.New(javdb.WithHost(server.URL))
@@ -90,7 +90,7 @@ func TestExecuteMetadataDegradesToID(t *testing.T) {
 // TestExecuteAllPages 覆盖 AllPages=true 时聚合全部页（页 2 空则停止）。
 func TestExecuteAllPages(t *testing.T) {
 	var maxPage int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/actors/n1":
@@ -111,7 +111,7 @@ func TestExecuteAllPages(t *testing.T) {
 		default:
 			http.Error(w, "not found", http.StatusNotFound)
 		}
-	}))
+	})
 	defer server.Close()
 
 	client, err := javdb.New(javdb.WithHost(server.URL))
@@ -132,7 +132,7 @@ func TestExecuteAllPages(t *testing.T) {
 
 // TestExecuteHasMagnetsFilter 覆盖 HasMagnets=true 时丢弃 magnets_count==0 的行。
 func TestExecuteHasMagnetsFilter(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/series/s1":
@@ -147,7 +147,7 @@ func TestExecuteHasMagnetsFilter(t *testing.T) {
 		default:
 			http.Error(w, "not found", http.StatusNotFound)
 		}
-	}))
+	})
 	defer server.Close()
 
 	client, err := javdb.New(javdb.WithHost(server.URL))
@@ -165,11 +165,11 @@ func TestExecuteHasMagnetsFilter(t *testing.T) {
 
 // TestExecutePropagatesResolveError 覆盖实体解析失败时错误向上传播。
 func TestExecutePropagatesResolveError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		// 详情 404 → 转搜索；搜索也返回空列表 → NotFound 错误。
 		_, _ = w.Write([]byte(`{"success":false,"action":"NotFound","message":"nope"}`))
-	}))
+	})
 	defer server.Close()
 
 	client, err := javdb.New(javdb.WithHost(server.URL))

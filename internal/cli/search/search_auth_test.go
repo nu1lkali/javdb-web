@@ -2,8 +2,8 @@ package search
 
 import (
 	"bytes"
+	"github.com/nu1lkali/javdb-web/internal/testdevice"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,7 +33,7 @@ func TestSearchAuthentication(t *testing.T) {
 				{"image-url", true, false, "--json"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					provider := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 						if r.Header.Get("Authorization") != "" {
 							t.Error("account token leaked to image provider")
 						}
@@ -42,7 +42,7 @@ func TestSearchAuthentication(t *testing.T) {
 							return
 						}
 						_, _ = w.Write([]byte(`{"results":[{"video_code":"ABC-123","best_similarity":95,"frames":[]}]}`))
-					}))
+					})
 					defer provider.Close()
 					writeReverseSearchConfig(t, provider.URL)
 					home := os.Getenv("HOME")
@@ -57,7 +57,7 @@ func TestSearchAuthentication(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					server := testdevice.NewServer(func(w http.ResponseWriter, r *http.Request) {
 						w.Header().Set("Content-Type", "application/json")
 						if r.Header.Get("Authorization") != wantAuth {
 							_, _ = w.Write([]byte(`{"success":0,"action":"JWTVerificationError","message":"missing token"}`))
@@ -76,7 +76,7 @@ func TestSearchAuthentication(t *testing.T) {
 						default:
 							http.NotFound(w, r)
 						}
-					}))
+					})
 					defer server.Close()
 					var out, errOut bytes.Buffer
 					cmd := New(&session.Options{Host: server.URL}, environment.NewStreams(strings.NewReader(""), &out, &errOut))

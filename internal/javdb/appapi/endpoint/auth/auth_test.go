@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,22 +34,35 @@ func TestCaptchaLoginProtocol(t *testing.T) {
 			if r.Method != http.MethodPost {
 				t.Errorf("session method = %s, want POST", r.Method)
 			}
-			if err := r.ParseMultipartForm(1 << 20); err != nil {
-				t.Errorf("parse multipart: %v", err)
+			if ct := r.Header.Get("content-type"); !strings.HasPrefix(ct, "application/x-www-form-urlencoded") {
+				t.Errorf("content-type = %q, want form-urlencoded", ct)
+			}
+			if err := r.ParseForm(); err != nil {
+				t.Errorf("parse form: %v", err)
 				return
 			}
 			want := map[string]string{
-				"username":           "user",
-				"password":           "pass",
-				"captcha_key":        "key-1",
-				"captcha":            "a1b2",
-				"app_version":        "official",
-				"app_version_number": "1.9.43",
+				"username":    "user",
+				"password":    "pass",
+				"captcha_key": "key-1",
+				"captcha":     "a1b2",
 			}
 			for key, value := range want {
 				if got := r.FormValue(key); got != value {
 					t.Errorf("form %s = %q, want %q", key, got, value)
 				}
+			}
+			// X-JD v2 登录请求必须携带四个签名头，并移除 multipart 专属字段。
+			for _, header := range []string{"x-jd-device", "x-jd-ts", "x-jd-nonce", "x-jd-sign"} {
+				if r.Header.Get(header) == "" {
+					t.Errorf("missing signature header %q", header)
+				}
+			}
+			if r.Header.Get("x-jd-key") != "" {
+				t.Errorf("login must use x-jd-device, not x-jd-key")
+			}
+			if r.FormValue("app_version") == "official" {
+				t.Errorf("login must not send override app_version")
 			}
 			_, _ = w.Write([]byte(`{"success":1,"data":{"token":"fresh-token"}}`))
 		default:
@@ -57,7 +71,10 @@ func TestCaptchaLoginProtocol(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := client.New(client.Options{Host: srv.URL, Lang: "en"})
+	c, err := client.New(client.Options{
+		Host: srv.URL, Lang: "en",
+		DeviceID: "fixture-device", DeviceSecret: "fixture-device-secret",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

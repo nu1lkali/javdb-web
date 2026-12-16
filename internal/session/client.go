@@ -11,6 +11,7 @@ import (
 
 	"github.com/nu1lkali/javdb-web/internal/config/paths"
 	"github.com/nu1lkali/javdb-web/internal/config/settings"
+	storagedevice "github.com/nu1lkali/javdb-web/internal/storage/device"
 	storageroute "github.com/nu1lkali/javdb-web/internal/storage/route"
 	"github.com/nu1lkali/javdb-web/sdk"
 )
@@ -172,11 +173,16 @@ func resolveBaseURL(rt settings.Runtime, ah autoHost) (string, error) {
 	} else if ok {
 		preferred = cached.Host
 	}
+	deviceStore, err := deviceCredentialsStore()
+	if err != nil {
+		return "", err
+	}
 	result, err := ah.selectHost(context.Background(), javdb.AutoHostOptions{
 		PreferredHost: preferred,
 		Proxy:         rt.Proxy,
 		DeviceUUID:    rt.DeviceUUID,
 		Lang:          rt.Lang,
+		DeviceStore:   deviceStore,
 	})
 	if err != nil {
 		return "", fmt.Errorf("auto select host: %w", err)
@@ -189,14 +195,29 @@ func resolveBaseURL(rt settings.Runtime, ah autoHost) (string, error) {
 	return result.Host, nil
 }
 
+// deviceCredentialsStore 返回私有的已登记设备凭据文件存储，供业务 client 与
+// 自动选线 probe 共享同一份凭据，避免每个短生命周期 client 各自登记设备。
+func deviceCredentialsStore() (*storagedevice.FileStore, error) {
+	path, err := paths.DeviceCredentialsPath()
+	if err != nil {
+		return nil, err
+	}
+	return &storagedevice.FileStore{Path: path}, nil
+}
+
 // buildClient 根据已解析的 runtime 与选定 baseURL 构造公开 SDK client。
 func buildClient(rt settings.Runtime, baseURL, token string) (*Client, error) {
+	deviceStore, err := deviceCredentialsStore()
+	if err != nil {
+		return nil, err
+	}
 	sdkClient, err := javdb.New(
 		javdb.WithHost(baseURL),
 		javdb.WithProxy(rt.Proxy),
 		javdb.WithToken(token),
 		javdb.WithDeviceUUID(rt.DeviceUUID),
 		javdb.WithLang(rt.Lang),
+		javdb.WithDeviceStore(deviceStore),
 	)
 	if err != nil {
 		return nil, err

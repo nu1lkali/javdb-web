@@ -24,6 +24,8 @@ func TestConcurrentAuthenticationRecovery(t *testing.T) {
 	gate := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/v2/devices":
+			fmt.Fprint(w, `{"success":1,"data":{"device_id":"fixture-device","device_secret":"fixture-device-secret"}}`)
 		case "/api/v1/sessions":
 			logins.Add(1)
 			fmt.Fprint(w, `{"success":1,"data":{"token":"fresh"}}`)
@@ -75,6 +77,10 @@ func TestAuthenticationRecoveryDoesNotRequireTokenRotation(t *testing.T) {
 	seedAuth(t, auth.Account{UserID: 1, Username: "fixture", Password: "fixture-password", Token: "same-token"})
 	var signedIn atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v2/devices" {
+			fmt.Fprint(w, `{"success":1,"data":{"device_id":"fixture-device","device_secret":"fixture-device-secret"}}`)
+			return
+		}
 		if r.URL.Path == "/api/v1/sessions" {
 			signedIn.Store(true)
 			fmt.Fprint(w, `{"success":1,"data":{"token":"same-token"}}`)
