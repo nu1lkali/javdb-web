@@ -12,6 +12,7 @@ import (
 	"github.com/nu1lkali/javdb-web/internal/session/authstore"
 	"github.com/nu1lkali/javdb-web/internal/storage/auth"
 	javdb "github.com/nu1lkali/javdb-web/sdk"
+	sdkdevice "github.com/nu1lkali/javdb-web/sdk/device"
 )
 
 // Options owns flags and the authentication state of one CLI invocation.
@@ -57,6 +58,8 @@ type Client struct {
 	// route is the resolved host/proxy identity, reused by sibling clients so a
 	// second account does not trigger another auto host probe.
 	route route
+	// deviceStore 是共享的设备凭据存储；sibling 客户端必须复用，否则每个账号会各自登记新设备。
+	deviceStore sdkdevice.Store
 }
 
 // AccountUserID returns the id of the account the client is currently acting as,

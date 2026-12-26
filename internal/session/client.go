@@ -225,9 +225,10 @@ func buildClient(rt settings.Runtime, baseURL, token string) (*Client, error) {
 	// Remember the resolved route: sibling clients for other accounts must reuse
 	// it instead of re-running auto host selection (which costs a network probe).
 	return &Client{
-		Client: sdkClient,
-		proxy:  rt.Proxy,
-		route:  route{baseURL: baseURL, deviceUUID: rt.DeviceUUID, lang: rt.Lang},
+		Client:      sdkClient,
+		proxy:       rt.Proxy,
+		route:       route{baseURL: baseURL, deviceUUID: rt.DeviceUUID, lang: rt.Lang},
+		deviceStore: deviceStore,
 	}, nil
 }
 
@@ -247,11 +248,12 @@ func (c *Client) sibling(token string) (*Client, error) {
 		javdb.WithToken(token),
 		javdb.WithDeviceUUID(c.route.deviceUUID),
 		javdb.WithLang(c.route.lang),
+		javdb.WithDeviceStore(c.deviceStore),
 	)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{Client: sdkClient, proxy: c.proxy, route: c.route}, nil
+	return &Client{Client: sdkClient, proxy: c.proxy, route: c.route, deviceStore: c.deviceStore}, nil
 }
 
 // Proxy returns the proxy that was actually resolved for this client (flag,

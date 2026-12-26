@@ -311,14 +311,13 @@ func (c *Client) request(ctx context.Context, method, path string, extra map[str
 		}
 		var apiErr *Error
 		if !deviceRetried && errors.As(err, &apiErr) && apiErr.Action == "DeviceExpired" {
+			// 存储中的设备可能来自旧版本、已失效或登记不完整；无论本次是否允许传输重试，
+			// 都作废旧设备、重新登记一次并用新凭据重签重放（握手在验签阶段即被拒绝，
+			// 业务请求体尚未被服务端消费，重放是安全的）。
 			c.devices.Invalidate(creds)
 			deviceRetried = true
-			// 单次请求（验证码提交和写操作）不重放已发送的数据；下一请求会用新设备重签。
-			if retries > 0 {
-				attempt--
-				continue
-			}
-			return raw, err
+			attempt--
+			continue
 		}
 		var transportErr *requestTransportError
 		if attempt >= retries || !errors.As(err, &transportErr) || ctx.Err() != nil {

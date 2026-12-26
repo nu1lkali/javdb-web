@@ -304,3 +304,43 @@ func TestXJDV2SignCoversQueryAndBody(t *testing.T) {
 		t.Fatal("sign did not cover method/body")
 	}
 }
+
+// TestDeviceExpiredSelfHealsWithZeroRetries 验证存储中残留失效设备时，即使零传输重试
+// （自动选线 probe 场景）也会作废旧设备、重新登记并用新凭据重签重放，而不是直接失败。
+func TestDeviceExpiredSelfHealsWithZeroRetries(t *testing.T) {
+	var registerCalls, businessCalls int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v2/devices" {
+			atomic.AddInt32(&registerCalls, 1)
+			_, _ = w.Write([]byte(`{"success":1,"data":{"device_id":"fresh-device","device_secret":"fresh-secret"}}`))
+			return
+		}
+		atomic.AddInt32(&businessCalls, 1)
+		if r.Header.Get("x-jd-device") != "fresh-device" {
+			_, _ = w.Write([]byte(`{"success":0,"action":"DeviceExpired","message":"無效的簽名"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":1,"data":{"value":"ok"}}`))
+	}))
+	defer server.Close()
+
+	zero := 0
+	c, err := New(Options{Host: server.URL, Retries: &zero, DeviceID: "stale-device", DeviceSecret: "stale-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]string
+	if err := c.GetJSON("/api/v1/startup", nil, &got); err != nil {
+		t.Fatalf("GetJSON after stale device = %v", err)
+	}
+	if got["value"] != "ok" {
+		t.Fatalf("got = %+v, want ok", got)
+	}
+	if got := atomic.LoadInt32(&registerCalls); got != 1 {
+		t.Fatalf("register calls = %d, want 1", got)
+	}
+	if got := atomic.LoadInt32(&businessCalls); got != 2 {
+		t.Fatalf("business calls = %d, want 2", got)
+	}
+}

@@ -108,3 +108,36 @@ func TestManagerInvalidateReregisters(t *testing.T) {
 		t.Fatalf("register calls = %d, want 2", got)
 	}
 }
+
+type failingLoadStore struct {
+	saved sdkdevice.Credentials
+}
+
+func (s *failingLoadStore) Load(context.Context) (sdkdevice.Credentials, error) {
+	return sdkdevice.Credentials{}, errors.New("device credentials: corrupt file")
+}
+
+func (s *failingLoadStore) Save(_ context.Context, c sdkdevice.Credentials) error {
+	s.saved = c
+	return nil
+}
+
+func TestManagerFallsBackToRegistrationWhenStoreLoadFails(t *testing.T) {
+	store := &failingLoadStore{}
+	m := NewManager(store, sdkdevice.Credentials{})
+	var calls int32
+	register := func(context.Context) (sdkdevice.Credentials, error) {
+		atomic.AddInt32(&calls, 1)
+		return sdkdevice.Credentials{DeviceID: "fresh-id", DeviceSecret: "fresh-secret"}, nil
+	}
+	creds, err := m.Credentials(context.Background(), register)
+	if err != nil {
+		t.Fatalf("Credentials() error = %v, want recovery by registering", err)
+	}
+	if creds.DeviceID != "fresh-id" || store.saved != creds {
+		t.Fatalf("creds = %+v, saved = %+v", creds, store.saved)
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("register calls = %d, want 1", got)
+	}
+}

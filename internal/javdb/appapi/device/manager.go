@@ -86,14 +86,12 @@ func (m *Manager) Invalidate(credentials sdkdevice.Credentials) {
 	}
 }
 
-// loadOrRegister 先读取持久化凭据；stale、存储缺失或缺失字段时登记并写回存储。
+// loadOrRegister 先读取持久化凭据；stale、存储缺失、损坏或缺失字段时登记并写回存储。
+// 读取失败不直接阻断请求，避免一份损坏/过期的 device.json 让所有请求永久失败。
 func (m *Manager) loadOrRegister(ctx context.Context, stale bool, register RegisterFunc) (sdkdevice.Credentials, error) {
 	if m.store != nil && !stale {
 		creds, err := m.store.Load(ctx)
-		if err != nil {
-			return sdkdevice.Credentials{}, err
-		}
-		if creds.DeviceID != "" && creds.DeviceSecret != "" {
+		if err == nil && creds.DeviceID != "" && creds.DeviceSecret != "" {
 			return creds, nil
 		}
 	}
