@@ -29,6 +29,7 @@ import (
 	updatecmd "github.com/nu1lkali/javdb-web/internal/cli/update"
 	wantcmd "github.com/nu1lkali/javdb-web/internal/cli/want"
 	watchedcmd "github.com/nu1lkali/javdb-web/internal/cli/watched"
+	modelcmd "github.com/nu1lkali/javdb-web/internal/cli/model"
 	webcmd "github.com/nu1lkali/javdb-web/internal/cli/web"
 	"github.com/nu1lkali/javdb-web/internal/environment"
 	"github.com/nu1lkali/javdb-web/internal/session"
@@ -62,5 +63,6 @@ func addCommands(command *cobra.Command, options *session.Options, streams *envi
 	command.AddCommand(top250cmd.New(options, streams))
 	command.AddCommand(listscmd.New(options, streams))
 	command.AddCommand(updatecmd.New(options, streams))
+	command.AddCommand(modelcmd.New(options, streams))
 	command.AddCommand(webcmd.New(options, streams))
 }

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nu1lkali/javdb-web/internal/session"
 	"github.com/nu1lkali/javdb-web/internal/session/authstore"
 	"github.com/nu1lkali/javdb-web/internal/storage/auth"
 )
@@ -227,15 +228,12 @@ func (s *Server) checkOneAccount(ctx context.Context, acc auth.Account) accountH
 // store is updated by the caller under authMu, because auth.json is a
 // read-modify-write snapshot.
 func (s *Server) relogin(ctx context.Context, username, password string) (string, error) {
-	c, err := sessionNew(s.options, "")
+	token, err := session.LoginWithCaptchaOCR(ctx, s.options, username, password)
 	if err != nil {
 		return "", err
 	}
-	token, err := c.Login(ctx, username, password)
+	c, err := sessionNew(s.options, token)
 	if err != nil {
-		if captchaRequired(err) {
-			return "", fmt.Errorf("服务端要求验证码登录，请在账号弹窗重新登录：%w", err)
-		}
 		return "", err
 	}
 	userID, name, err := c.ResolveUserID(ctx)

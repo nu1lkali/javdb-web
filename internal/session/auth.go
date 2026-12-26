@@ -6,7 +6,10 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
+	"time"
 
+	"github.com/nu1lkali/javdb-web/internal/captcha"
 	"github.com/nu1lkali/javdb-web/internal/i18n"
 	"github.com/nu1lkali/javdb-web/internal/logging"
 	"github.com/nu1lkali/javdb-web/internal/session/authstore"
@@ -20,8 +23,37 @@ type Options struct {
 	Logger *slog.Logger
 	Proxy  string
 	Host   string
-	mu     sync.Mutex
-	state  *authState
+	// CaptchaLogin optionally overrides the built-in captcha OCR relogin.
+	CaptchaLogin func(ctx context.Context, username, password string) (string, error)
+	// AuthNotice receives key auth lifecycle notices (the Web UI forwards them
+	// to its live log panel). When nil, notices go to Logger.
+	AuthNotice func(level, message string)
+	// captchaOpen lets tests inject a fake OCR recognizer.
+	captchaOpen func(ctx context.Context) (captcha.Recognizer, error)
+	mu          sync.Mutex
+	state       *authState
+}
+
+// authNotice forwards one lifecycle notice to the configured sink.
+func (o *Options) authNotice(level, message string) {
+	if o == nil {
+		return
+	}
+	if o.AuthNotice != nil {
+		o.AuthNotice(level, message)
+		return
+	}
+	if o.Logger == nil {
+		return
+	}
+	switch level {
+	case "warn":
+		o.Logger.Warn(message)
+	case "error":
+		o.Logger.Error(message)
+	default:
+		o.Logger.Info(message)
+	}
 }
 
 type authState struct {
@@ -30,7 +62,7 @@ type authState struct {
 	account   auth.Account
 	store     *auth.Store
 	file      *auth.FileStore
-	auto      bool
+	auto      *atomic.Bool
 	newClient func() (*Client, error)
 	// pending is the in-flight recovery attempt. Each attempt owns its own
 	// done channel, so switching accounts never nils out a channel that a
@@ -38,9 +70,15 @@ type authState struct {
 	pending *refreshCall
 	// gen advances on every account switch. A recovery that started under an
 	// older generation must not publish its token/state over the new account.
-	gen       uint64
-	recovered bool
-	token     string
+	gen         uint64
+	recovered   bool
+	lastRefresh time.Time
+	token       string
+	options   *Options
+	// captchaLogin 可覆盖内置的验证码 OCR 自动重登。
+	captchaLogin func(context.Context, string, string) (string, error)
+	captchaOpen  func(context.Context) (captcha.Recognizer, error)
+	notice       func(level, message string)
 }
 
 // refreshCall carries one recovery attempt's completion signal and result.
@@ -111,7 +149,15 @@ func (o *Options) accountState() (*authState, error) {
 	if logger == nil {
 		logger, _ = logging.New(io.Discard, "info", "text")
 	}
-	o.state = &authState{logger: logger, account: account, file: file, store: store, auto: rt.AutoRelogin, token: account.Token, newClient: func() (*Client, error) { return New(o, "") }}
+	auto := new(atomic.Bool)
+	auto.Store(rt.AutoRelogin)
+	o.state = &authState{
+		logger: logger, account: account, file: file, store: store,
+		auto: auto, token: account.Token,
+		newClient: func() (*Client, error) { return New(o, "") },
+		options:   o, captchaLogin: o.CaptchaLogin, captchaOpen: o.captchaOpen,
+		notice: o.authNotice,
+	}
 	return o.state, nil
 }
 
@@ -138,9 +184,9 @@ func (c *Client) SetAutoRelogin(auto bool) {
 	if c.state == nil {
 		return
 	}
-	c.state.mu.Lock()
-	c.state.auto = auto
-	c.state.mu.Unlock()
+	if c.state.auto != nil {
+		c.state.auto.Store(auto)
+	}
 }
 
 // SwitchAccount repoints the client at another stored account. Without this the
@@ -181,10 +227,12 @@ func (c *Client) ForAccount(account auth.Account) (*Client, error) {
 	c.state.mu.Lock()
 	logger, store, file := c.state.logger, c.state.store, c.state.file
 	auto, newClient := c.state.auto, c.state.newClient
+	options, captchaLogin, captchaOpen, notice := c.state.options, c.state.captchaLogin, c.state.captchaOpen, c.state.notice
 	c.state.mu.Unlock()
 	sib.state = &authState{
 		logger: logger, account: account, store: store, file: file,
 		auto: auto, newClient: newClient, token: account.Token,
+		options: options, captchaLogin: captchaLogin, captchaOpen: captchaOpen, notice: notice,
 	}
 	return sib, nil
 }
@@ -196,20 +244,30 @@ func (c *Client) requireAccount() error {
 	return nil
 }
 
+// recoveryCooldown keeps a rejected fresh token from triggering a relogin on
+// every request (which would hammer login and OCR). After a rejected recovery,
+// another attempt is allowed once the cooldown passes.
+const recoveryCooldown = 15 * time.Second
+
 func (c *Client) execute(ctx context.Context, fn func() error) error {
-	hadRecovery := false
 	if c.state != nil {
 		c.state.mu.Lock()
-		hadRecovery = c.state.recovered
 		current := c.state.token
 		c.state.mu.Unlock()
-		if hadRecovery {
+		if current != "" {
 			c.SetToken(current)
 		}
 	}
 	token := c.Token()
 	err := fn()
 	if err == nil {
+		// A successful request ends the recovery window: the next expiry, even
+		// minutes later in a long-running Web crawl, can relogin again.
+		if c.state != nil {
+			c.state.mu.Lock()
+			c.state.recovered = false
+			c.state.mu.Unlock()
+		}
 		return nil
 	}
 	var presented *LoginError
@@ -223,7 +281,14 @@ func (c *Client) execute(ctx context.Context, fn func() error) error {
 	if token == "" {
 		return &LoginError{Key: "auth.required", Cause: err}
 	}
-	if c.state == nil || !c.state.auto || hadRecovery {
+	recovered, cooling := false, false
+	if c.state != nil {
+		c.state.mu.Lock()
+		recovered = c.state.recovered
+		cooling = recovered && !c.state.lastRefresh.IsZero() && time.Since(c.state.lastRefresh) < recoveryCooldown
+		c.state.mu.Unlock()
+	}
+	if c.state == nil || c.state.auto == nil || !c.state.auto.Load() || cooling {
 		return &LoginError{Key: "auth.invalid", Cause: err}
 	}
 	if c.state.account.Password == "" {
@@ -241,6 +306,11 @@ func (c *Client) execute(ctx context.Context, fn func() error) error {
 			return &LoginError{Key: "auth.invalid", Cause: retryErr}
 		}
 		return retryErr
+	}
+	if c.state != nil {
+		c.state.mu.Lock()
+		c.state.recovered = false
+		c.state.mu.Unlock()
 	}
 	return nil
 }
@@ -260,19 +330,14 @@ func (c *Client) refresh(ctx context.Context) error {
 	}
 	p := &refreshCall{done: make(chan struct{})}
 	s.pending = p
+	s.lastRefresh = time.Now()
 	gen := s.gen
 	account := s.account
 	s.mu.Unlock()
 	// Login uses a separate client, so no shared request observes a transient empty token.
-	logErr := logging.Emit(s.logger, slog.LevelInfo, i18n.T("auth.retry"))
-	login, err := s.newClient()
-	if logErr != nil {
-		err = logErr
-	}
-	token := ""
-	if err == nil {
-		token, err = login.Login(ctx, account.Username, account.Password)
-	}
+	// The login client reuses this client's resolved route and device store, so
+	// a challenge and its answer always go through the same host/device.
+	token, err := c.loginWithCaptchaOCRForClient(ctx, account.Username, account.Password)
 	if err == nil {
 		err = s.persistToken(account.UserID, token)
 	}

@@ -225,5 +225,22 @@
   "usage.flags": "选项：",
   "usage.global_flags": "全局选项：",
   "usage.more_info": "运行 \"%s [command] --help\" 查看命令帮助。",
-  "usage.usage": "用法："
+  "usage.usage": "用法：",
+  "auth.captcha_relogin": "当前登录已失效，正在使用验证码识别自动重新登录。",
+  "auth.captcha_retry": "验证码识别未通过，%s 后重试（第 %d/%d 次）。",
+  "auth.captcha_installing": "首次自动登录需要验证码识别模型 %s，正在下载模型与 ONNX Runtime（约 15–80 MB），请稍候…",
+  "command.model": "管理受信本机模型",
+  "command.model_list": "列出可用模型、用途选择与资源状态",
+  "command.model_install": "安装模型修订及其运行库",
+  "command.model_use": "为用途选择模型修订",
+  "command.model_remove": "移除模型文件，保留用途选择与共享运行库",
+  "model.list_header": "模型\t用途\t已安装\t运行库\t已选择\t路径\t运行库路径",
+  "model.installing": "正在准备模型 %s 及其运行库…\n",
+  "model.install_prompt": "模型 %s 或运行库尚未安装。是否下载并安装？[y/N] ",
+  "model.install_declined": "已取消模型安装。",
+  "flag.login_ocr": "自动识别验证码；配合 --json 一次完成登录",
+  "flag.login_captcha": "用户为 --challenge 提供的验证码答案",
+  "flag.login_challenge": "auth login --json 返回的验证码挑战 ID",
+  "flag.credentials_file": "含 username（或 account）和 password 的私有 JSON 文件",
+  "flag.manual_captcha": "人工输入验证码"
 }

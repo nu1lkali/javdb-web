@@ -225,5 +225,22 @@
   "usage.flags": "Flags:",
   "usage.global_flags": "Global Flags:",
   "usage.more_info": "Use \"%s [command] --help\" for more information about a command.",
-  "usage.usage": "Usage:"
+  "usage.usage": "Usage:",
+  "auth.captcha_relogin": "Signing in again: your session expired, signing in with automatic captcha recognition.",
+  "auth.captcha_retry": "Captcha was not accepted; retrying in %s (%d/%d).",
+  "auth.captcha_installing": "Automatic sign-in needs captcha model %s; downloading the model and ONNX Runtime (about 15-80 MB)...",
+  "command.model": "Manage trusted local models",
+  "command.model_list": "List available models, selection, and installed resources",
+  "command.model_install": "Install a model revision and its runtime",
+  "command.model_use": "Select a model revision for a purpose",
+  "command.model_remove": "Remove model files and retain the selection and shared runtime",
+  "model.list_header": "MODEL\tPURPOSE\tINSTALLED\tRUNTIME\tSELECTED\tPATH\tRUNTIME PATH",
+  "model.installing": "Preparing model %s and its runtime…\n",
+  "model.install_prompt": "Model %s or its runtime is missing. Download and install? [y/N] ",
+  "model.install_declined": "Model installation was declined.",
+  "flag.login_ocr": "Recognize the captcha automatically; combine with --json for one-step login",
+  "flag.login_captcha": "User-provided captcha answer for --challenge",
+  "flag.login_challenge": "Challenge ID returned by auth login --json",
+  "flag.credentials_file": "Private JSON file containing username (or account) and password",
+  "flag.manual_captcha": "Enter the captcha manually"
 }

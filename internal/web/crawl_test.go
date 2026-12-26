@@ -143,39 +143,57 @@ func TestEd2kURIIgnoresKeepshare(t *testing.T) {
 
 func TestCollectKeptLinksPerPreference(t *testing.T) {
 	base := magnetExportRow{MaxLink: "magnet:max", SubLink: "magnet:sub", LtxLink: "magnet:ltx", Ed2kLink: "ed2k://a", Ed2kCount: 1}
-	// ED2K rides a different network, so it ships next to whichever torrent was
-	// picked: every mode below carries it in addition to the chosen magnet.
+	// Each keep type yields exactly one link per movie: the preferred edition
+	// when present, otherwise the main magnet (ED2K only as a last resort).
 	for _, tc := range []struct {
 		prefer string
-		want   int
-		first  string
+		want   string
 	}{
-		{preferMax, 2, "magnet:max"},
-		{preferCnsub, 2, "magnet:sub"},
-		{preferLtx, 2, "magnet:ltx"},
-		{preferAll, 4, "magnet:max"},
+		{preferMax, "magnet:max"},
+		{preferCnsub, "magnet:sub"},
+		{preferLtx, "magnet:ltx"},
+		{preferEd2k, "ed2k://a"},
+		{preferAll, "magnet:max"},
 	} {
-		row := base
-		got := collectKeptLinks([]magnetExportRow{row}, tc.prefer)
-		if len(got) != tc.want || got[0] != tc.first {
-			t.Fatalf("%s: links = %v, want %d starting with %q", tc.prefer, got, tc.want, tc.first)
+		got := collectKeptLinks([]magnetExportRow{base}, tc.prefer)
+		if len(got) != 1 || got[0] != tc.want {
+			t.Fatalf("%s: links = %v, want [%s]", tc.prefer, got, tc.want)
 		}
+	}
+	// A missing LTX edition falls back to the main magnet only, never appending
+	// ED2K as a second line.
+	noLtx := magnetExportRow{MaxLink: "magnet:max", Ed2kLink: "ed2k://a", Ed2kCount: 1}
+	if got := collectKeptLinks([]magnetExportRow{noLtx}, preferLtx); len(got) != 1 || got[0] != "magnet:max" {
+		t.Fatalf("ltx fallback = %v", got)
+	}
+	// A missing ED2K link falls back to the main magnet.
+	noEd2k := magnetExportRow{MaxLink: "magnet:max", LtxLink: "magnet:ltx"}
+	if got := collectKeptLinks([]magnetExportRow{noEd2k}, preferEd2k); len(got) != 1 || got[0] != "magnet:max" {
+		t.Fatalf("ed2k fallback = %v", got)
 	}
 	// A movie with no torrent falls back to its ED2K link rather than vanishing.
 	onlyEd2k := []magnetExportRow{{Ed2kLink: "ed2k://a", Ed2kCount: 1}}
 	if got := collectKeptLinks(onlyEd2k, preferMax); len(got) != 1 || got[0] != "ed2k://a" {
 		t.Fatalf("ed2k fallback = %v", got)
 	}
-	// A missing subtitle edition falls back to the main magnet but still keeps
-	// the ED2K link.
-	noSub := magnetExportRow{MaxLink: "magnet:max", Ed2kLink: "ed2k://a", Ed2kCount: 1}
-	if got := collectKeptLinks([]magnetExportRow{noSub}, preferCnsub); len(got) != 2 || got[0] != "magnet:max" || got[1] != "ed2k://a" {
-		t.Fatalf("cnsub fallback = %v", got)
+	// Mixed rows: the exported count never exceeds the movie count regardless
+	// of what each movie offers.
+	mixed := []magnetExportRow{
+		base,
+		{MaxLink: "magnet:b"},
+		{Ed2kLink: "ed2k://c"},
+		{SubLink: "magnet:d"},
+		{},
+	}
+	for _, prefer := range []string{preferMax, preferCnsub, preferLtx, preferEd2k, preferAll} {
+		if got := collectKeptLinks(mixed, prefer); len(got) > len(mixed) {
+			t.Fatalf("%s exported %d links for %d movies", prefer, len(got), len(mixed))
+		}
 	}
 }
 
 func TestMagnetTaskRowsHeaderMatchesWidth(t *testing.T) {
-	rows := magnetTaskRows([]magnetExportRow{{Number: "A-1"}})
+	rows := magnetTaskRows([]magnetExportRow{{Number: "A-1", MaxLink: "magnet:max", Ed2kLink: "ed2k://a"}}, preferLtx)
 	if len(rows) != 2 {
 		t.Fatalf("rows = %d", len(rows))
 	}
@@ -186,6 +204,19 @@ func TestMagnetTaskRowsHeaderMatchesWidth(t *testing.T) {
 		if strings.TrimSpace(h) == "" {
 			t.Fatal("empty header column")
 		}
+	}
+	last := rows[0][len(rows[0])-1]
+	if last != "保留链接" {
+		t.Fatalf("last header = %q, want 保留链接", last)
+	}
+	// LTX missing -> main magnet; same rule as the TXT export.
+	if got := rows[1][len(rows[1])-1]; got != "magnet:max" {
+		t.Fatalf("保留链接 = %q, want magnet:max", got)
+	}
+	// ED2K priority picks the ED2K link when present.
+	rowsEd2k := magnetTaskRows([]magnetExportRow{{Number: "A-1", MaxLink: "magnet:max", Ed2kLink: "ed2k://a"}}, preferEd2k)
+	if got := rowsEd2k[1][len(rowsEd2k[1])-1]; got != "ed2k://a" {
+		t.Fatalf("ED2K 保留链接 = %q", got)
 	}
 }
 

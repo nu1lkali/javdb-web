@@ -82,6 +82,13 @@ type Server struct {
 	// adjusting the delay applies to a run that is already in flight.
 	paceMu sync.RWMutex
 	pace   paceWindow
+	// magnetIndex persists successful magnet rows per crawl scope so a rerun
+	// (even under another account) skips finished movies and merges the rest.
+	magnetIndex *magnetIndexStore
+	// modelMu guards the background captcha model installation state.
+	modelMu         sync.Mutex
+	modelInstalling bool
+	modelError      string
 }
 
 // paceWindow is a [min,max] random gap between upstream requests.
@@ -202,8 +209,14 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 		client: client, options: options, tasks: newTaskManager(), logs: newLogBuffer(500),
 		imageClient: newImageClient(client.Proxy()), discover: &discoverCache{},
 		crawlState: newCrawlStateStore(), accountHealth: newAccountHealthStore(),
-		loginChallenges: newLoginChallengeStore(),
+		loginChallenges: newLoginChallengeStore(), magnetIndex: newMagnetIndexStore(),
 	}
+	if s.options == nil {
+		s.options = options
+	}
+	// Auth lifecycle notices (captcha model install, relogin retries) belong in
+	// the Web log panel so a long crawl visibly explains what it is doing.
+	s.options.AuthNotice = func(level, message string) { s.logf(level, "%s", message) }
 	s.rebuildPool()
 	if n := s.pool.Len(); n > 1 {
 		s.logf("info", "账号分流已启用：%d 个账号轮换公开接口请求", n)
@@ -234,6 +247,10 @@ func New(client *session.Client, options *session.Options) (*Server, error) {
 	mux.HandleFunc("GET /api/auth/check", s.paced(s.handleAuthCheck))
 	mux.HandleFunc("POST /api/auth/check-all", s.handleAuthCheckAll)
 	mux.HandleFunc("POST /api/auth/check", s.handleAuthCheckOne)
+	mux.HandleFunc("GET /api/models/captcha", s.handleCaptchaModelGet)
+	mux.HandleFunc("POST /api/models/captcha/install", s.handleCaptchaModelInstall)
+	mux.HandleFunc("GET /api/magnet-index", s.handleMagnetIndexList)
+	mux.HandleFunc("POST /api/magnet-index/clear", s.handleMagnetIndexClear)
 	mux.HandleFunc("GET /api/config", s.handleConfigGet)
 	mux.HandleFunc("POST /api/config", s.handleConfigSet)
 	mux.HandleFunc("GET /api/browse", s.paced(s.handleBrowse))

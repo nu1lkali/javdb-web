@@ -152,6 +152,11 @@ func TestWithRequiredAuthAutoReloginPersistsToken(t *testing.T) {
 			fmt.Fprint(w, `{"success":true,"data":{"device_id":"fixture-device","device_secret":"fixture-device-secret"}}`)
 			return
 		}
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/auth/captcha" {
+			w.Header().Set("Content-Type", "application/json")
+			writeCaptcha(w, "challenge-1")
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/sessions" {
 			http.Error(w, "unexpected request", http.StatusInternalServerError)
 			return
@@ -165,7 +170,8 @@ func TestWithRequiredAuthAutoReloginPersistsToken(t *testing.T) {
 
 	var errb bytes.Buffer
 	calls := 0
-	err := WithRequiredAuth(&Options{Host: server.URL}, &errb, func(c *Client) error {
+	options := withFakeCaptcha(&Options{Host: server.URL}, &fakeRecognizer{answers: []string{"abcde"}})
+	err := WithRequiredAuth(options, &errb, func(c *Client) error {
 		calls++
 		switch calls {
 		case 1:

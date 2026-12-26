@@ -40,7 +40,8 @@ javdb web
 - **搜索与详情**：影片检索、详情抽屉、评论与磁力列表
 - **清单与实体**：清单详情、演员 / 系列 / 片商等作品集
 - **采集**：多维度采集（清单、演员影片、最近更新、排行榜、搜索等），支持分页、去重、增量记录与后台任务队列
-- **任务**：长任务实时进度、Excel 报告、TXT 链接导出；磁力版本（主磁力 / 中字 / LTX / 全部）在下载时选择，换版本无需重跑
+- **任务**：长任务实时进度、Excel 报告、TXT 链接导出；保留类型（主磁力 / 中字 / LTX / ED2K）在下载时选择，每部影片只导出一条链接（优先所选类型，没有则回退主磁力），TXT 行数不超过清单条目数，Excel 最后一列同步给出“保留链接”；磁力抓取按清单保存断点，中断、换账号或重启后重跑同一清单会跳过已抓取的影片，只补剩余部分
+- **模型**：验证码识别模型（ddddocr ONNX）与 ONNX Runtime 按需下载并校验 SHA-256，可用 `javdb model list` / `javdb model install ddddocr/common-old@r1` 管理
 - **账号**：多账号轮询、批量检测、有效性区分与状态徽标；Web 登录会先展示图形验证码，再提交账号密码
 - **日志**：实时事件流，时间精确到年月日
 
@@ -112,7 +113,7 @@ javdb auth use <user_id>
 
 未登录时公开搜索与磁力读取仍可使用；个人清单、观看记录等功能需要先登录。
 
-最新 App 登录要求先取图形验证码再提交会话。CLI 与 Web 工作台都已按该流程实现；Web 端验证码 key 只保存在服务端，浏览器只拿到一次性挑战和图片。令牌失效时自动重登仍使用已保存密码；如果服务端明确要求验证码，需要到账号弹窗手动登录一次。
+最新 App 登录要求先取图形验证码再提交会话。CLI 与 Web 工作台都已按该流程实现；Web 端验证码 key 只保存在服务端，浏览器只拿到一次性挑战和图片。令牌失效（如 `JWTVerificationError`）时，开启自动重登后会取新验证码并用本地 ddddocr ONNX 模型识别后重新登录，识别失败按重试策略换图重试（`javdb config get/set captcha.retry.max_retries`、`captcha.retry.strategy`，默认 `random` 最多 5 次）；首次使用会自动下载识别模型与运行库，也可在账号弹窗或 `javdb model install` 手动安装。账号弹窗内可查看模型是否就绪。CLI 可用 `javdb auth login --ocr` 走同一套识别重试流程。
 
 App API 请求使用 X-JD v2 签名（App 1.9.44 / UA `Dart/3.14 (dart:io)`），旧的 `jdsignature` 已被服务端拒绝。客户端首次请求会自动调用 `POST /api/v2/devices` 登记设备，随后用服务端签发的 `device_id` / `device_secret` 对请求签名；凭据保存在 `~/.javdb-cli/device.json`（权限 0600），各请求共享，失效时自动重新登记并重签。验证码登录按表单编码且只提交一次，避免重放已消费的验证码。SDK 默认在内存中保存设备凭据，调用方可通过 `WithDeviceStore` / `WithDeviceCredentials` 注入自己的存储或预置凭据。
 

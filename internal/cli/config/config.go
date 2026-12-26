@@ -16,6 +16,7 @@ import (
 	"github.com/nu1lkali/javdb-web/internal/environment"
 	"github.com/nu1lkali/javdb-web/internal/i18n"
 	"github.com/nu1lkali/javdb-web/internal/logging"
+	"github.com/nu1lkali/javdb-web/internal/models"
 	"github.com/nu1lkali/javdb-web/internal/record"
 	"github.com/nu1lkali/javdb-web/internal/session"
 )
@@ -35,6 +36,12 @@ var knownConfigKeys = map[string]configKey{
 	"https_proxy":                    {kind: "string"},
 	"proxy":                          {kind: "string"},
 	"auto_relogin":                   {kind: "bool"},
+	"captcha.retry.max_retries":      {kind: "int"},
+	"captcha.retry.strategy":         {kind: "string"},
+	"captcha.retry.interval":         {kind: "string"},
+	"captcha.retry.random_max":       {kind: "string"},
+	"captcha.retry.max_interval":     {kind: "string"},
+	"models.use.captcha":             {kind: "string"},
 	"lang":                           {kind: "string"},
 	"reverse_search.default_source":  {kind: "string"},
 	"reverse_search.cache":           {kind: "bool"},
@@ -99,6 +106,12 @@ var displayConfigKeys = []string{
 	"host",
 	"https_proxy",
 	"auto_relogin",
+	"captcha.retry.max_retries",
+	"captcha.retry.strategy",
+	"captcha.retry.interval",
+	"captcha.retry.random_max",
+	"captcha.retry.max_interval",
+	"models.use.captcha",
 	"log_level", "log_format",
 	"lang",
 	"assets.probe.enabled",
@@ -150,6 +163,11 @@ func New(streams *environment.Streams) *cobra.Command {
 			value, err := parseKeyValue(args[0], args[1])
 			if err != nil {
 				return err
+			}
+			if args[0] == "models.use.captcha" {
+				if _, err := models.ForPurpose(models.CaptchaPurpose, args[1]); err != nil {
+					return err
+				}
 			}
 			if args[0] == "assets.probe.concurrency" && value.(int) <= 0 {
 				return fmt.Errorf(i18n.T("assets.invalid_probe_concurrency"), value)
@@ -371,6 +389,18 @@ func lookupKey(cfg settings.Settings, key string) (string, error) {
 		return cfg.HTTPSProxy, nil
 	case "auto_relogin":
 		return strconv.FormatBool(cfg.AutoRelogin), nil
+	case "captcha.retry.max_retries":
+		return strconv.Itoa(cfg.Captcha.Retry.MaxRetries), nil
+	case "captcha.retry.strategy":
+		return cfg.Captcha.Retry.Strategy, nil
+	case "captcha.retry.interval":
+		return cfg.Captcha.Retry.Interval, nil
+	case "captcha.retry.random_max":
+		return cfg.Captcha.Retry.RandomMax, nil
+	case "captcha.retry.max_interval":
+		return cfg.Captcha.Retry.MaxInterval, nil
+	case "models.use.captcha":
+		return cfg.Models.Use["captcha"], nil
 	case "lang":
 		return cfg.Lang, nil
 	case "reverse_search.default_source":

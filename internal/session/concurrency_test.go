@@ -26,6 +26,8 @@ func TestConcurrentAuthenticationRecovery(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v2/devices":
 			fmt.Fprint(w, `{"success":1,"data":{"device_id":"fixture-device","device_secret":"fixture-device-secret"}}`)
+		case "/api/v1/auth/captcha":
+			writeCaptcha(w, "challenge-1")
 		case "/api/v1/sessions":
 			logins.Add(1)
 			fmt.Fprint(w, `{"success":1,"data":{"token":"fresh"}}`)
@@ -44,7 +46,7 @@ func TestConcurrentAuthenticationRecovery(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	c, err := NewWithDefaultToken(&Options{Host: server.URL})
+	c, err := NewWithDefaultToken(withFakeCaptcha(&Options{Host: server.URL}, &fakeRecognizer{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +83,10 @@ func TestAuthenticationRecoveryDoesNotRequireTokenRotation(t *testing.T) {
 			fmt.Fprint(w, `{"success":1,"data":{"device_id":"fixture-device","device_secret":"fixture-device-secret"}}`)
 			return
 		}
+		if r.URL.Path == "/api/v1/auth/captcha" {
+			writeCaptcha(w, "challenge-1")
+			return
+		}
 		if r.URL.Path == "/api/v1/sessions" {
 			signedIn.Store(true)
 			fmt.Fprint(w, `{"success":1,"data":{"token":"same-token"}}`)
@@ -93,7 +99,7 @@ func TestAuthenticationRecoveryDoesNotRequireTokenRotation(t *testing.T) {
 		fmt.Fprint(w, `{"success":1,"data":{"movies":[]}}`)
 	}))
 	defer server.Close()
-	c, err := NewWithDefaultToken(&Options{Host: server.URL})
+	c, err := NewWithDefaultToken(withFakeCaptcha(&Options{Host: server.URL}, &fakeRecognizer{}))
 	if err != nil {
 		t.Fatal(err)
 	}

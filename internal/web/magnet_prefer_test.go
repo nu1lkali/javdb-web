@@ -11,6 +11,8 @@ func TestExportNormalizePrefer(t *testing.T) {
 		"sub":      preferCnsub,
 		"chinese":  preferCnsub,
 		"  LTX  ":  preferLtx,
+		"ed2k":     preferEd2k,
+		"ED2K":     preferEd2k,
 		"all":      preferAll,
 		"whatever": preferMax,
 	}
@@ -62,6 +64,18 @@ func TestApplyMagnetPreference(t *testing.T) {
 			prefer:   preferLtx,
 			row:      magnetExportRow{MaxLink: "magnet:max"},
 			wantKept: "主磁力(无LTX)", wantLink: "magnet:max", wantFall: true,
+		},
+		{
+			name:     "ed2k present",
+			prefer:   preferEd2k,
+			row:      magnetExportRow{MaxLink: "magnet:max", Ed2kLink: "ed2k://a", Ed2kCount: 1},
+			wantKept: "ED2K", wantLink: "ed2k://a",
+		},
+		{
+			name:     "ed2k missing falls back to main magnet",
+			prefer:   preferEd2k,
+			row:      magnetExportRow{MaxLink: "magnet:max"},
+			wantKept: "主磁力(无ED2K)", wantLink: "magnet:max", wantFall: true,
 		},
 		{
 			name:     "all editions keeps no single link",

@@ -277,9 +277,10 @@ func (m *taskManager) finish(t *Task, fileName string, content []byte, txtName s
 	m.mu.Unlock()
 }
 
-// finishMagnets stores a magnet run that kept every edition. The plain TXT is
-// deliberately not built here: it is produced on download for whichever
-// edition the user picks, which is the whole point of storing all of them.
+// finishMagnets stores a magnet run that kept every edition. Both the plain
+// TXT and the workbook's "保留链接" column are produced on download for
+// whichever keep type the user picks, which is the whole point of storing all
+// of them.
 func (m *taskManager) finishMagnets(t *Task, fileName string, content []byte, txtName string, rows []magnetExportRow, d *taskDetail) {
 	m.mu.Lock()
 	t.fileName, t.content = fileName, content
@@ -317,6 +318,16 @@ func (m *taskManager) download(id string, wantTxt bool, prefer string) ([]byte, 
 			return nil, "", false
 		}
 		return t.txtData, t.txtName, true
+	}
+	// A magnet task keeps every edition, so the workbook's trailing
+	// "保留链接" column is rebuilt for the keep type picked at download time.
+	if len(t.magnetRows) > 0 {
+		name := t.fileName
+		if name == "" {
+			name = "javdb-magnets.xls"
+		}
+		content := buildTaskWorkbook([]taskSheet{{Name: "磁力导出", Rows: magnetTaskRows(t.magnetRows, exportNormalizePrefer(prefer))}})
+		return content, name, true
 	}
 	return t.content, t.fileName, true
 }
@@ -656,6 +667,7 @@ func (s *Server) runCrawlMagnetsTask(ctx context.Context, t *Task, p map[string]
 	// choice moves to the download step.
 	s.tasks.update(t, "running", 35, 0, len(res.Items), "开始抓取磁力…")
 	rows, stats := s.runMagnetsExport(ctx, res.Items, preferAll, d.Name, delayMin, delayMax,
+		&magnetIndexScope{Dimension: d.ID, Scope: res.Scope, Label: label},
 		func(done, total int) {
 			if ctx.Err() != nil {
 				return
@@ -674,7 +686,8 @@ func (s *Server) runCrawlMagnetsTask(ctx context.Context, t *Task, p map[string]
 		return
 	}
 	if stats.AbortReason != "" {
-		s.tasks.failTask(t, stats.AbortReason, "抓取提前停止")
+		msg := fmt.Sprintf("%s；已完成 %d/%d 部并保存断点，重新运行或换账号后会跳过已抓取部分", stats.AbortReason, stats.Total-stats.Errors, len(res.Items))
+		s.tasks.failTask(t, msg, "抓取提前停止")
 		return
 	}
 
@@ -684,10 +697,10 @@ func (s *Server) runCrawlMagnetsTask(ctx context.Context, t *Task, p map[string]
 	added := s.crawlState.mark(d.ID, res.Scope, label, res.Items)
 
 	fileName := "javdb-" + safeTaskName(d.Name) + "-磁力-" + safeTaskName(label) + ".xls"
-	content := buildTaskWorkbook([]taskSheet{{Name: "磁力导出", Rows: magnetTaskRows(rows)}})
-	// The TXT is named now but built on download, because the edition is picked
-	// there. The name still carries the run identity so several exports of the
-	// same task do not overwrite each other by accident.
+	content := buildTaskWorkbook([]taskSheet{{Name: "磁力导出", Rows: magnetTaskRows(rows, preferAll)}})
+	// The TXT and the workbook's "保留链接" column are built on download because
+	// the keep type is picked there. The name still carries the run identity so
+	// several exports of the same task do not overwrite each other by accident.
 	txtName := "javdb-" + safeTaskName(d.Name) + "-磁力-" + safeTaskName(label) + ".txt"
 
 	detail := &taskDetail{
@@ -699,6 +712,9 @@ func (s *Server) runCrawlMagnetsTask(ctx context.Context, t *Task, p map[string]
 
 	note := fmt.Sprintf("完成：%d/%d 成功 · 中字 %d · LTX %d · ED2K %d",
 		stats.Success, stats.Total, stats.WithSub, stats.WithLtx, stats.WithEd2k)
+	if stats.Resumed > 0 {
+		note += fmt.Sprintf(" · 断点复用已抓取 %d", stats.Resumed)
+	}
 	note += " · 下载 TXT 时可选择版本"
 	if res.Skipped > 0 {
 		note += fmt.Sprintf(" · 跳过已采集 %d", res.Skipped)
@@ -760,15 +776,17 @@ func (s *Server) runCrawlAllTask(ctx context.Context, t *Task, p map[string]stri
 }
 
 // magnetTaskRows renders the workbook columns. Order matters: it is the sheet's
-// column order, and the detail view links back to these names.
-func magnetTaskRows(rows []magnetExportRow) [][]string {
+// column order, and the detail view links back to these names. The trailing
+// "保留链接" column applies the same keep-type rule as the TXT export, so the
+// workbook and the plain list always agree on what each movie resolves to.
+func magnetTaskRows(rows []magnetExportRow, prefer string) [][]string {
 	header := []string{
 		"来源", "番号", "标题", "发行日期", "评分", "时长", "磁力数",
 		"最大-名称", "最大-大小", "最大-链接",
 		"中字数", "中字-名称", "中字-大小", "中字-链接",
 		"LTX数", "LTX-名称", "LTX-大小", "LTX-链接",
 		"ED2K数", "ED2K-名称", "ED2K-大小", "ED2K-链接",
-		"版本", "状态",
+		"版本", "状态", "保留链接",
 	}
 	out := make([][]string, 0, len(rows)+1)
 	out = append(out, header)
@@ -779,56 +797,54 @@ func magnetTaskRows(rows []magnetExportRow) [][]string {
 			strconv.Itoa(r.SubCount), r.SubTitle, r.SubSize, r.SubLink,
 			strconv.Itoa(r.LtxCount), r.LtxTitle, r.LtxSize, r.LtxLink,
 			strconv.Itoa(r.Ed2kCount), r.Ed2kTitle, r.Ed2kSize, r.Ed2kLink,
-			magnetVersionSummary(r), r.Status,
+			magnetVersionSummary(r), r.Status, keptLinkForRow(r, prefer),
 		})
 	}
 	return out
 }
 
-// collectKeptLinks builds the plain magnet list for one edition choice. It reads
-// the per-edition columns rather than the "kept" summary, so a task that stored
-// every edition can be exported again under a different choice without touching
-// upstream. ED2K is appended in "all" mode and used as a fallback when a movie
-// has no torrent at all.
+// keptLinkForRow resolves one movie to the single link its keep-type choice
+// exports: the preferred edition when present, otherwise the main magnet, and
+// only as a last resort another resource kind so a movie is never lost.
+func keptLinkForRow(r magnetExportRow, prefer string) string {
+	var order []string
+	switch prefer {
+	case preferCnsub:
+		order = []string{r.SubLink, r.MaxLink, r.Ed2kLink}
+	case preferLtx:
+		order = []string{r.LtxLink, r.MaxLink, r.Ed2kLink}
+	case preferEd2k:
+		order = []string{r.Ed2kLink, r.MaxLink, r.SubLink, r.LtxLink}
+	case preferAll:
+		// Legacy "全部" now also resolves to one best link per movie so the
+		// line count invariant holds for every choice.
+		order = []string{r.MaxLink, r.SubLink, r.LtxLink, r.Ed2kLink}
+	default: // preferMax
+		order = []string{r.MaxLink, r.Ed2kLink, r.SubLink, r.LtxLink}
+	}
+	for _, candidate := range order {
+		if link := strings.TrimSpace(candidate); link != "" {
+			return link
+		}
+	}
+	return ""
+}
+
+// collectKeptLinks builds the plain link list for one keep-type choice. Each
+// movie contributes at most one link, resolved by keptLinkForRow, so the
+// exported line count can never exceed the number of movies in the task. It
+// reads the per-edition columns so a finished task can be exported again under
+// another choice without touching upstream.
 func collectKeptLinks(rows []magnetExportRow, prefer string) []string {
 	links := make([]string, 0, len(rows))
 	seen := map[string]bool{}
-	add := func(link string) {
-		link = strings.TrimSpace(link)
+	for _, r := range rows {
+		link := keptLinkForRow(r, prefer)
 		if link == "" || seen[link] {
-			return
+			continue
 		}
 		seen[link] = true
 		links = append(links, link)
-	}
-	for _, r := range rows {
-		switch prefer {
-		case preferAll:
-			add(r.MaxLink)
-			add(r.SubLink)
-			add(r.LtxLink)
-		case preferCnsub:
-			if r.SubLink != "" {
-				add(r.SubLink)
-			} else {
-				add(r.MaxLink)
-			}
-		case preferLtx:
-			if r.LtxLink != "" {
-				add(r.LtxLink)
-			} else {
-				add(r.MaxLink)
-			}
-		default: // preferMax
-			add(r.MaxLink)
-		}
-		// ED2K rides a different network, not a different edition: whenever a
-		// movie has one it ships next to whichever torrent was chosen. Dropping
-		// it because a magnet existed would lose the only link that works for
-		// some titles.
-		if r.Ed2kLink != "" {
-			add(r.Ed2kLink)
-		}
 	}
 	return links
 }

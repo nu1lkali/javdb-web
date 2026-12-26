@@ -61,3 +61,38 @@ func PromptPassword(out io.Writer) (string, error) {
 	}
 	return string(b), nil
 }
+
+// promptUsernameFrom reads a non-empty username from a shared buffered reader
+// without consuming the following password line.
+func promptUsernameFrom(in *bufio.Reader, out io.Writer) (string, error) {
+	if _, err := fmt.Fprint(out, i18n.T("auth.username_prompt")); err != nil {
+		return "", err
+	}
+	line, err := in.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	u := strings.TrimSpace(line)
+	if u == "" {
+		return "", errors.New(i18n.T("auth.username_required"))
+	}
+	return u, nil
+}
+
+// promptPasswordFrom reads a password line from the shared reader. Terminal
+// echo is disabled by term when stdin is a real terminal and the reader still
+// holds unread piped input; interactive terminals without echo use ReadPassword.
+func promptPasswordFrom(in *bufio.Reader, out io.Writer) (string, error) {
+	if _, err := fmt.Fprint(out, i18n.T("auth.password_prompt")); err != nil {
+		return "", err
+	}
+	line, err := in.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	pw := strings.TrimRight(strings.TrimRight(line, "\n"), "\r")
+	if pw == "" {
+		return "", errors.New(i18n.T("auth.password_required"))
+	}
+	return pw, nil
+}

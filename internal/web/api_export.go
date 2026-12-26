@@ -515,6 +515,7 @@ const (
 	preferMax   = "max"
 	preferCnsub = "cnsub"
 	preferLtx   = "ltx"
+	preferEd2k  = "ed2k"
 	preferAll   = "all"
 )
 
@@ -526,6 +527,8 @@ func exportNormalizePrefer(raw string) string {
 		return preferCnsub
 	case preferLtx:
 		return preferLtx
+	case preferEd2k, "ed2k优先":
+		return preferEd2k
 	case preferAll:
 		return preferAll
 	default:
@@ -620,6 +623,9 @@ type MagnetExportStats struct {
 	// Extended counts movies read through the extended endpoint. A run where it
 	// stays near zero means ED2K was unavailable and v1 was used instead.
 	Extended int `json:"extended"`
+	// Resumed counts movies served from the per-list checkpoint without any
+	// upstream request this run.
+	Resumed int `json:"resumed"`
 	// Fallback counts movies that lacked the requested edition and were kept as
 	// the main magnet instead.
 	Fallback int `json:"fallback"`
@@ -637,7 +643,15 @@ const magnetErrorBudget = 8
 // runMagnetsExport fetches magnets for each collected item and applies the
 // classification rules. progress(done, total) is called after each movie so
 // async tasks can report a live progress bar.
-func (s *Server) runMagnetsExport(ctx context.Context, items []crawlItem, prefer, source string, delayMin, delayMax time.Duration, progress func(done, total int)) ([]magnetExportRow, MagnetExportStats) {
+// magnetIndexScope identifies the per-list checkpoint a magnet run reads and
+// writes. An empty Scope disables persistence (for one-off manual exports).
+type magnetIndexScope struct {
+	Dimension string
+	Scope     string
+	Label     string
+}
+
+func (s *Server) runMagnetsExport(ctx context.Context, items []crawlItem, prefer, source string, delayMin, delayMax time.Duration, index *magnetIndexScope, progress func(done, total int)) ([]magnetExportRow, MagnetExportStats) {
 	rows := make([]magnetExportRow, 0, len(items))
 	prefer = exportNormalizePrefer(prefer)
 	// Start from the requested window, then keep re-reading it: the magnet pass
@@ -647,7 +661,15 @@ func (s *Server) runMagnetsExport(ctx context.Context, items []crawlItem, prefer
 	total := len(items)
 	consecutiveErrors := 0
 	extended := 0
+	resumed := 0
 	var abortReason string
+	var cached map[string]magnetExportRow
+	if s.magnetIndex != nil && index != nil && index.Dimension != "" && index.Scope != "" {
+		cached = s.magnetIndex.load(index.Dimension, index.Scope)
+		if len(cached) > 0 {
+			s.logf("info", "断点续传：该清单已抓取 %d 部，本次跳过已抓取并只补剩余部分", len(cached))
+		}
+	}
 	for idx, item := range items {
 		if ctx.Err() != nil {
 			break
@@ -668,6 +690,38 @@ func (s *Server) runMagnetsExport(ctx context.Context, items []crawlItem, prefer
 				progress(idx+1, total)
 			}
 			continue
+		}
+
+		// A movie already fetched for this list (possibly under another account
+		// before a risk-control stop) is reused as-is: no upstream request and no
+		// pacing wait, so resuming 200 done + 300 left only pays for the 300.
+		if cached != nil {
+			if saved, ok := cached[item.ID]; ok {
+				saved.Source = source
+				saved.Kept, saved.KeptLink, saved.fallback = "", "", false
+				if item.Title != "" {
+					saved.Title = item.Title
+				}
+				if item.Number != "" {
+					saved.Number = item.Number
+				}
+				if item.ReleaseDate != "" {
+					saved.ReleaseDate = item.ReleaseDate
+				}
+				if item.Score != "" {
+					saved.Score = item.Score
+				}
+				if item.Duration != "" {
+					saved.Duration = item.Duration
+				}
+				rows = append(rows, saved)
+				resumed++
+				consecutiveErrors = 0
+				if progress != nil {
+					progress(idx+1, total)
+				}
+				continue
+			}
 		}
 
 		// Pace before every upstream magnet request, including the first one and
@@ -755,6 +809,13 @@ func (s *Server) runMagnetsExport(ctx context.Context, items []crawlItem, prefer
 		if len(magnets) == 0 && len(res.Ed2k) == 0 {
 			row.Status = "ok: 无资源"
 		}
+		// Checkpoint immediately: a later stop (risk control, cancel, crash)
+		// keeps every movie finished so far for the next resume.
+		if s.magnetIndex != nil && index != nil && index.Dimension != "" && index.Scope != "" {
+			if recErr := s.magnetIndex.record(index.Dimension, index.Scope, index.Label, item.ID, row); recErr != nil {
+				s.logf("warn", "保存断点索引失败（不影响当前抓取）：%v", recErr)
+			}
+		}
 		rows = append(rows, row)
 		if progress != nil {
 			progress(idx+1, total)
@@ -767,7 +828,7 @@ func (s *Server) runMagnetsExport(ctx context.Context, items []crawlItem, prefer
 		s.applyMagnetPreference(&rows[i], prefer)
 	}
 
-	stats := MagnetExportStats{Total: len(rows), AbortReason: abortReason, Extended: extended}
+	stats := MagnetExportStats{Total: len(rows), AbortReason: abortReason, Extended: extended, Resumed: resumed}
 	for _, row := range rows {
 		if row.SubCount > 0 {
 			stats.WithSub++
@@ -799,6 +860,8 @@ func (s *Server) applyMagnetPreference(row *magnetExportRow, prefer string) {
 		row.Kept, row.KeptLink = "中字", row.SubLink
 	case preferLtx:
 		row.Kept, row.KeptLink = "LTX", row.LtxLink
+	case preferEd2k:
+		row.Kept, row.KeptLink = "ED2K", row.Ed2kLink
 	case preferAll:
 		row.Kept = "全部"
 		return
@@ -817,6 +880,8 @@ func (s *Server) applyMagnetPreference(row *magnetExportRow, prefer string) {
 		row.Kept = "主磁力(无中字)"
 	case prefer == preferLtx:
 		row.Kept = "主磁力(无LTX)"
+	case prefer == preferEd2k:
+		row.Kept = "主磁力(无ED2K)"
 	}
 }
 
@@ -849,7 +914,7 @@ func (s *Server) handleMagnetsExport(w http.ResponseWriter, r *http.Request) {
 	for _, m := range req.Movies {
 		items = append(items, crawlItemFromMovie(m))
 	}
-	rows, stats := s.runMagnetsExport(r.Context(), items, req.Prefer, "手动导出", delayMin, delayMax, nil)
+	rows, stats := s.runMagnetsExport(r.Context(), items, req.Prefer, "手动导出", delayMin, delayMax, nil, nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"rows":      rows,
 		"total":     stats.Total,
@@ -860,6 +925,7 @@ func (s *Server) handleMagnetsExport(w http.ResponseWriter, r *http.Request) {
 		"errors":    stats.Errors,
 		"extended":  stats.Extended,
 		"fallback":  stats.Fallback,
+		"resumed":   stats.Resumed,
 		"prefer":    exportNormalizePrefer(req.Prefer),
 	})
 }

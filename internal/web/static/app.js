@@ -32,7 +32,7 @@
    'rankKind','rankZone','rankZoneWrap','rankPeriod','topYear','topZone',
    'browseControls','rankingsControls','top250Controls','libraryHint',
    'feedZone','feedRefresh','feedControls','feedLucky',
-   'autoRelogin',
+   'autoRelogin','captchaModelState','installCaptchaModel',
    'taskList','refreshTasks','clearDoneTasks','taskDelayMin','taskDelayMax','paceLive',
    'crawlDim','crawlParams','crawlHint','crawlIncremental','crawlPagesCap',
    'crawlMagnetsBtn','crawlMoviesBtn','crawlResetBtn','crawlScopeInfo',
@@ -112,7 +112,7 @@
   // the same choice is offered again next time, but it never affects a crawl:
   // every edition is collected and the pick happens at download.
   const PREFER_KEY = 'javdb_magnet_prefer';
-  const PREFER_VALUES = ['max', 'cnsub', 'ltx', 'all'];
+  const PREFER_VALUES = ['max', 'cnsub', 'ltx', 'ed2k'];
 
   function text(v) {
     if (v === null || v === undefined) return '';
@@ -277,7 +277,7 @@
     act.className = 'btn small ' + (tone === 'bad' ? 'primary' : 'ghost');
     act.textContent = action === 'login' ? '去登录' : '立即检测';
     act.addEventListener('click', () => {
-      if (action === 'login') { $('authModal').classList.remove('hidden'); resetLoginCaptcha(); refreshAuth(); syncAutoRelogin(); return; }
+      if (action === 'login') { $('authModal').classList.remove('hidden'); resetLoginCaptcha(); refreshAuth(); syncAutoRelogin(); syncCaptchaModel(); return; }
       runBatchCheck();
     });
     const close = document.createElement('button');
@@ -1843,6 +1843,48 @@
       el.autoRelogin.checked = !!cfg.auto_relogin;
     } catch (_) { /* config unavailable; leave unchecked */ }
   }
+  let captchaModelTimer = null;
+  async function syncCaptchaModel() {
+    if (!el.captchaModelState) return;
+    try {
+      const m = await api('/api/models/captcha');
+      const ready = m.ready || (m.installed && m.runtime_installed);
+      if (m.installing) {
+        el.captchaModelState.textContent = '验证码识别模型：正在下载，完成后可用来自动重登…';
+        if (el.installCaptchaModel) { el.installCaptchaModel.classList.add('hidden'); el.installCaptchaModel.disabled = true; }
+        if (!captchaModelTimer) captchaModelTimer = setTimeout(() => { captchaModelTimer = null; syncCaptchaModel(); }, 2500);
+        return;
+      }
+      if (m.install_error) {
+        el.captchaModelState.textContent = '验证码识别模型安装失败：' + m.install_error;
+      } else if (ready) {
+        el.captchaModelState.textContent = '验证码识别模型：已就绪（自动重登遇到验证码会本地识别，最多重试 ' + (m.max_retries ?? 5) + ' 次）';
+      } else {
+        el.captchaModelState.textContent = '验证码识别模型：未安装（首次自动重登时会自动下载，也可手动点击下载）';
+      }
+      if (el.installCaptchaModel) {
+        el.installCaptchaModel.disabled = false;
+        el.installCaptchaModel.classList.toggle('hidden', !!ready);
+        el.installCaptchaModel.textContent = m.install_error ? '重试下载' : '下载识别模型';
+      }
+    } catch (e) {
+      el.captchaModelState.textContent = '验证码识别模型：状态获取失败（' + e.message + '）';
+    }
+  }
+  if (el.installCaptchaModel) {
+    el.installCaptchaModel.addEventListener('click', async () => {
+      el.installCaptchaModel.disabled = true;
+      try {
+        await post('/api/models/captcha/install', {});
+        toast('已开始下载验证码识别模型与运行库');
+        if (captchaModelTimer) { clearTimeout(captchaModelTimer); captchaModelTimer = null; }
+        syncCaptchaModel();
+      } catch (e) {
+        el.installCaptchaModel.disabled = false;
+        toast('启动下载失败：' + e.message, true);
+      }
+    });
+  }
   if (el.autoRelogin) {
     el.autoRelogin.addEventListener('change', async () => {
       // Remember the state this click intended and lock the control while the
@@ -1878,7 +1920,7 @@
     if (el.loginCaptcha) el.loginCaptcha.value = '';
     if (el.loginSubmit) el.loginSubmit.textContent = '登录';
   }
-  el.authBtn.addEventListener('click', () => { $('authModal').classList.remove('hidden'); resetLoginCaptcha(); refreshAuth(); syncAutoRelogin(); });
+  el.authBtn.addEventListener('click', () => { $('authModal').classList.remove('hidden'); resetLoginCaptcha(); refreshAuth(); syncAutoRelogin(); syncCaptchaModel(); });
   $('closeAuth').addEventListener('click', () => { $('authModal').classList.add('hidden'); resetLoginCaptcha(); });
   if (el.refreshCaptcha) el.refreshCaptcha.addEventListener('click', async () => {
     try { await fetchLoginCaptcha(); }
@@ -2242,32 +2284,41 @@
       // Finished tasks hand their files over here; a magnet task produces both
       // an Excel report and a plain TXT, and neither is saved automatically.
       if (t.status === 'done') {
-        acts.appendChild(makeBtn('下载 Excel 报告', () => { window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download'; }, 'btn primary small'));
+        // The keep type is chosen here, not at task creation: the task stored
+        // every edition it found, so switching never needs another crawl. It
+        // drives both the TXT list and the workbook's trailing link column.
+        let sel = null;
         if (t.has_txt) {
-          // The edition is chosen here, not when the task was created: the task
-          // stored every edition it found, so switching does not re-crawl.
           const pick = document.createElement('span');
           pick.className = 'task-txt-pick';
-          const sel = document.createElement('select');
+          sel = document.createElement('select');
           sel.className = 'task-prefer';
-          [['max','主磁力'],['cnsub','中字'],['ltx','LTX'],['all','全部版本']].forEach(([v,l]) => {
+          [['ltx','LTX 优先'],['cnsub','中字优先'],['ed2k','ED2K 优先'],['max','主磁力优先']].forEach(([v,l]) => {
             const o = document.createElement('option'); o.value = v; o.textContent = l; sel.appendChild(o);
           });
           const savedPrefer = localStorage.getItem(PREFER_KEY);
           sel.value = PREFER_VALUES.indexOf(savedPrefer) >= 0 ? savedPrefer : 'max';
           sel.addEventListener('change', () => localStorage.setItem(PREFER_KEY, sel.value));
-          const go = () => {
+          const goTxt = () => {
             localStorage.setItem(PREFER_KEY, sel.value);
             window.location.href = '/api/tasks/'+encodeURIComponent(t.id)+'/download?fmt=txt&prefer='+encodeURIComponent(sel.value);
           };
           pick.appendChild(sel);
-          pick.appendChild(makeBtn('下载 TXT', go, 'btn ghost small'));
+          pick.appendChild(makeBtn('下载 TXT', goTxt, 'btn ghost small'));
           acts.appendChild(pick);
           const hint = document.createElement('div');
           hint.className = 'task-hint';
-          hint.textContent = 'TXT 每行一条链接，按选择的版本导出；有 ED2K 资源的影片会一并带上。换版本直接重新下载即可，不用重跑任务。';
+          hint.textContent = '每部影片只保留一条链接：优先所选类型（LTX / 中字 / ED2K / 主磁力），该类型没有时回退主磁力，TXT 行数不会超过清单条目数；Excel 最后一列“保留链接”同规则。换类型直接重新下载即可，不用重跑任务。';
           card.insertBefore(hint, acts);
         }
+        acts.insertBefore(makeBtn('下载 Excel 报告', () => {
+          let url = '/api/tasks/'+encodeURIComponent(t.id)+'/download';
+          if (sel) {
+            localStorage.setItem(PREFER_KEY, sel.value);
+            url += '?prefer='+encodeURIComponent(sel.value);
+          }
+          window.location.href = url;
+        }, 'btn primary small'), acts.firstChild);
       }
       if (t.has_detail) acts.appendChild(makeBtn(openTaskDetails.has(t.id) ? '收起详情' : '查看详情', () => toggleTaskDetail(card, t), 'btn ghost small'));
       if (t.status === 'running' || t.status === 'queued') acts.appendChild(makeBtn('取消', async () => { await post('/api/tasks/'+encodeURIComponent(t.id)+'/cancel', {}); loadTasks(); }, 'btn ghost small'));
